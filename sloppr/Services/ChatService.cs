@@ -61,7 +61,10 @@ public class ChatService
         }
 
         var extracted = await ExtractResponse<ExtractedIngredientsAndCuisinesResponse>(
-            capability.SystemPrompt, prompt, model);
+            capability.SystemPrompt,
+            prompt,
+            model,
+            _capabilitySettings.GetTemperature(AiCapabilityType.IngredientExtraction));
 
         return extracted is null
             ? ([], [])
@@ -70,7 +73,8 @@ public class ChatService
 
     private async Task<TResponse?> ExtractResponse<TResponse>(string systemPrompt,
                                                               string userPrompt,
-                                                              AiModel model)
+                                                              AiModel model,
+                                                              float temperature)
         where TResponse : class
     {
         var config = new ChatClientConfig
@@ -90,6 +94,7 @@ public class ChatService
 
         ChatResponse response = await client.GetResponseAsync(messages, new ChatOptions
         {
+            Temperature = temperature,
             ResponseFormat = ChatResponseFormat.ForJsonSchema<TResponse>(JsonOptions)
         });
 
@@ -145,6 +150,7 @@ public class ChatService
             };
         ChatResponse response = await client.GetResponseAsync(messages, new ChatOptions
         {
+            Temperature = _capabilitySettings.GetTemperature(AiCapabilityType.IdeaGeneration),
             ResponseFormat = ChatResponseFormat.ForJsonSchema<GeneratedIdeasResponse>(JsonOptions)
         });
 
@@ -155,10 +161,11 @@ public class ChatService
     public async Task<Recipe?> GenerateRecipeAsync(MealIdea idea)
     {
         var capability = _capabilitySettings.Get(AiCapabilityType.RecipeGeneration);
-        if (capability.ModelId is not int recipeModelId)
+        if (!capability.ModelId.HasValue)
         {
             return null;
         }
+        int recipeModelId = capability.ModelId.Value;
 
         var model = await _modelService.GetByIdWithProviderAsync(recipeModelId);
         if (model == null)
@@ -190,6 +197,7 @@ public class ChatService
             ChatResponse response = await client.GetResponseAsync(
                 messages, new ChatOptions
                 {
+                    Temperature = _capabilitySettings.GetTemperature(AiCapabilityType.RecipeGeneration),
                     ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeContent>(
                         JsonOptions, "recipe", "A complete recipe")
                 });
@@ -242,7 +250,11 @@ public class ChatService
         try
         {
             IChatClient client = _factory.Create(config);
-            return StreamDeltas(client, messages, cancellationToken);
+            return StreamDeltas(
+                client,
+                messages,
+                _capabilitySettings.GetTemperature(AiCapabilityType.RecipeGeneration),
+                cancellationToken);
         }
         catch (Exception)
         {
@@ -253,10 +265,12 @@ public class ChatService
     private static async IAsyncEnumerable<string> StreamDeltas(
         IChatClient client,
         List<ChatMessage> messages,
+        float temperature,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var options = new ChatOptions
         {
+            Temperature = temperature,
             ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeContent>(
                 JsonOptions, "recipe", "A complete recipe")
         };
@@ -292,6 +306,13 @@ public class ChatService
 
             generated.Steps = NormalizeSteps(generated.Steps);
             ConstrainGeneratedContent(generated);
+
+            if (RecipeContentJson.Validate(generated).Count > 0
+                || generated.Steps.Count == 0
+                || generated.Ingredients.Any(IsInstructionText))
+            {
+                return null;
+            }
 
             return _recipeMapper.ToEntity(generated);
         }
@@ -346,6 +367,20 @@ public class ChatService
             ingredient => string.IsNullOrWhiteSpace(ingredient.Name));
     }
 
+    /// <summary>
+    /// Rejects ingredient names that are really instructions or descriptions. Small
+    /// models sometimes emit sentences such as "Combine with flour for coating."
+    /// instead of a food item, which renders as a plausible-looking but useless
+    /// ingredient.
+    /// </summary>
+    private static bool IsInstructionText(RecipeIngredientContent ingredient)
+    {
+        var name = ingredient.Name.Trim();
+        return name.EndsWith('.')
+            || name.Contains(" until ", StringComparison.OrdinalIgnoreCase)
+            || name.Contains(" then ", StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task<Recipe?> GenerateRecipeFromImageAsync(byte[] imageBytes, string contentType)
     {
         var ocrCapability = _capabilitySettings.Get(AiCapabilityType.OcrScanning);
@@ -385,7 +420,10 @@ public class ChatService
             IChatClient ocrClient = _factory.Create(ocrConfig);
             ChatResponse ocrResponse = await ocrClient.GetResponseAsync(
                 ocrMessages,
-                new ChatOptions { Temperature = 0f });
+                new ChatOptions
+                {
+                    Temperature = _capabilitySettings.GetTemperature(AiCapabilityType.OcrScanning)
+                });
             extractedText = ocrResponse.Text?.Trim();
         }
         catch (Exception)
@@ -441,6 +479,7 @@ public class ChatService
             ChatResponse response = await recipeClient.GetResponseAsync(
                 recipeMessages, new ChatOptions
                 {
+                    Temperature = _capabilitySettings.GetTemperature(AiCapabilityType.RecipeGeneration),
                     ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeContent>(
                         JsonOptions, "recipe", "A complete recipe")
                 });

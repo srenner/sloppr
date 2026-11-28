@@ -44,14 +44,14 @@ public class AiCapabilitySettingService(IServiceScopeFactory scopeFactory)
                 setting = new AiCapabilitySetting
                 {
                     Capability = capability,
-                    SystemPrompt = GetDefaultPrompt(capability)
+                    SystemPrompt = GetDefaults(capability).Prompt
                 };
                 db.AiCapabilitySettings.Add(setting);
                 settings.Add(setting);
             }
             else if (string.IsNullOrWhiteSpace(setting.SystemPrompt))
             {
-                setting.SystemPrompt = GetDefaultPrompt(capability);
+                setting.SystemPrompt = GetDefaults(capability).Prompt;
             }
         }
 
@@ -85,15 +85,29 @@ public class AiCapabilitySettingService(IServiceScopeFactory scopeFactory)
         return GetAll();
     }
 
-    private static string GetDefaultPrompt(AiCapabilityType capability)
+    /// <summary>
+    /// Returns the sampling temperature for a capability. Capabilities that must be
+    /// faithful (extraction, OCR) use 0; generative capabilities use a low value.
+    /// </summary>
+    public float GetTemperature(AiCapabilityType capability)
+    {
+        return GetDefaults(capability).Temperature;
+    }
+
+    private static (string Prompt, float Temperature) GetDefaults(AiCapabilityType capability)
     {
         return capability switch
         {
-            AiCapabilityType.IngredientExtraction => DefaultContent.IngredientExtractionPrompt,
-            AiCapabilityType.IdeaGeneration => DefaultContent.IdeaGenerationPrompt,
-            AiCapabilityType.RecipeGeneration => DefaultContent.RecipeGenerationPrompt,
-            AiCapabilityType.OcrScanning => DefaultContent.OcrScanningPrompt,
-            _ => string.Empty
+            AiCapabilityType.IngredientExtraction =>
+                (DefaultContent.IngredientExtractionPrompt, 0f),
+            AiCapabilityType.IdeaGeneration =>
+                (DefaultContent.IdeaGenerationPrompt, 0.8f),
+            AiCapabilityType.RecipeGeneration =>
+                (DefaultContent.RecipeGenerationPrompt, 0.2f),
+            AiCapabilityType.OcrScanning =>
+                (DefaultContent.OcrScanningPrompt, 0f),
+            _ => throw new InvalidOperationException(
+                $"No defaults are defined for capability '{capability}'.")
         };
     }
 }
