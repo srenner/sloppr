@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using sloppr.DTOs;
 using sloppr.Enums;
@@ -17,6 +20,11 @@ namespace sloppr.Controllers
                                        AiCapabilitySettingService capabilitySettings) : ControllerBase
     {
         private const int MaxImageBytes = 10 * 1024 * 1024;
+
+        private static readonly JsonSerializerOptions StreamJsonOptions = new(JsonSerializerDefaults.Web)
+        {
+            Converters = { new JsonStringEnumConverter() }
+        };
 
         /// <summary>
         /// Take initial user prompt, upsert extracted ingredients and cuisines, and generate meal ideas.
@@ -59,6 +67,80 @@ namespace sloppr.Controllers
             recipe.MealIdeaId = mealIdea.Id;
 
             return Ok(recipeMapper.ToDto(recipe));
+        }
+
+        /// <summary>
+        /// Streams a Recipe preview for a Meal Idea as JSON fragments, followed by a
+        /// <c>done</c> event containing the same payload as POST /api/AiInference/recipes/{id}.
+        /// Nothing is persisted.
+        /// </summary>
+        [HttpPost("recipes/{mealIdeaId:int}/stream")]
+        [Produces("text/event-stream")]
+        public async Task StreamRecipeAsync(int mealIdeaId, CancellationToken cancellationToken)
+        {
+            var mealIdea = await mealIdeaService.GetByIdWithIngredientsAsync(mealIdeaId);
+            if (mealIdea == null)
+            {
+                Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            var stream = await chatService.StreamRecipeAsync(mealIdea, cancellationToken);
+            if (stream == null)
+            {
+                Response.StatusCode = StatusCodes.Status502BadGateway;
+                return;
+            }
+
+            Response.ContentType = "text/event-stream; charset=utf-8";
+            Response.Headers["Cache-Control"] = "no-cache";
+            Response.Headers["X-Accel-Buffering"] = "no";
+
+            var accumulated = new StringBuilder();
+            try
+            {
+                await foreach (var delta in stream.WithCancellation(cancellationToken))
+                {
+                    accumulated.Append(delta);
+                    await WriteEventAsync("delta", JsonSerializer.Serialize(delta), cancellationToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception)
+            {
+                await WriteEventAsync(
+                    "error",
+                    JsonSerializer.Serialize(
+                        "The recipe model is unavailable or returned an invalid response."),
+                    cancellationToken);
+                return;
+            }
+
+            var recipe = chatService.ParseRecipeContent(accumulated.ToString());
+            if (recipe == null)
+            {
+                await WriteEventAsync(
+                    "error",
+                    JsonSerializer.Serialize("The recipe model returned an invalid response."),
+                    cancellationToken);
+                return;
+            }
+
+            recipe.MealIdeaId = mealIdea.Id;
+
+            await WriteEventAsync(
+                "done",
+                JsonSerializer.Serialize(recipeMapper.ToDto(recipe), StreamJsonOptions),
+                cancellationToken);
+        }
+
+        private async Task WriteEventAsync(string eventName, string data, CancellationToken cancellationToken)
+        {
+            await Response.WriteAsync($"event: {eventName}\ndata: {data}\n\n", cancellationToken);
+            await Response.Body.FlushAsync(cancellationToken);
         }
 
         /// <summary>

@@ -244,6 +244,13 @@ POST {{sloppr_HostAddress}}/api/AiInference/recipes/1
 
 ###
 
+// Streams the same preview as Server-Sent Events: `delta` events carry JSON fragments,
+// `done` carries the full recipe payload, `error` carries a message.
+POST {{sloppr_HostAddress}}/api/AiInference/recipes/1/stream
+Accept: text/event-stream
+
+###
+
 // Reads a recipe photo with the OcrScanning model, then builds the recipe with the
 // RecipeGeneration model. Returns an unsaved preview with sourceType Import.
 POST {{sloppr_HostAddress}}/api/AiInference/recipes/from-image

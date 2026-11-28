@@ -200,6 +200,45 @@
               </p>
             }
           </article>
+        } @else if (hasStreamedRecipe()) {
+          <article
+            class="rounded-2xl border border-border-strong bg-surface p-6 shadow-sm"
+            aria-live="polite"
+          >
+            <p class="text-sm font-medium tracking-wide text-fg-subtle uppercase">
+              Writing the recipe…
+            </p>
+
+            @if (streamedRecipe()?.name; as name) {
+              <h2 class="mt-2 text-2xl font-semibold text-fg">{{ name }}</h2>
+            }
+
+            @if (streamedRecipe()?.description; as description) {
+              <p class="mt-2 text-sm text-fg-muted">{{ description }}</p>
+            }
+
+            @if (streamedRecipe()?.ingredients?.length) {
+              <h3 class="mt-6 text-sm font-semibold tracking-wide text-fg-subtle uppercase">
+                Ingredients
+              </h3>
+              <ul class="mt-2 space-y-1 text-sm text-fg-muted">
+                @for (ingredient of streamedRecipe()?.ingredients ?? []; track $index) {
+                  <li>{{ ingredient.label }}</li>
+                }
+              </ul>
+            }
+
+            @if (streamedRecipe()?.steps?.length) {
+              <h3 class="mt-6 text-sm font-semibold tracking-wide text-fg-subtle uppercase">
+                Steps
+              </h3>
+              <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm text-fg-muted">
+                @for (step of streamedRecipe()?.steps ?? []; track $index) {
+                  <li>{{ step.instruction }}</li>
+                }
+              </ol>
+            }
+          </article>
         } @else {
           <div class="text-center" aria-live="polite">
             @if (recipeTitle(); as title) {

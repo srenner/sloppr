@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
@@ -193,14 +194,104 @@ public class ChatService
                         JsonOptions, "recipe", "A complete recipe")
                 });
 
-            var generated = JsonSerializer.Deserialize<RecipeContent>(
-                response.Text, JsonOptions);
+            return ParseRecipeContent(response.Text);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Starts streaming the recipe for a meal idea. Returns null when the recipe model
+    /// is not configured or cannot be resolved.
+    /// </summary>
+    public async Task<IAsyncEnumerable<string>?> StreamRecipeAsync(
+        MealIdea idea, CancellationToken cancellationToken)
+    {
+        var capability = _capabilitySettings.Get(AiCapabilityType.RecipeGeneration);
+        if (capability.ModelId is not int recipeModelId)
+        {
+            return null;
+        }
+
+        var model = await _modelService.GetByIdWithProviderAsync(recipeModelId);
+        if (model == null)
+        {
+            return null;
+        }
+
+        var config = new ChatClientConfig
+        {
+            ProviderType = model.AiProvider.ProviderType,
+            ModelName = model.Identifier,
+            Endpoint = model.AiProvider.BaseUrl,
+            ApiKey = null // todo
+        };
+
+        var keyIngredients = string.Join(", ", idea.KeyIngredients.Select(k => k.Name));
+        var userPrompt = $"Meal idea: {idea.Name}\n"
+            + $"Key ingredients: {keyIngredients}";
+
+        List<ChatMessage> messages = new()
+        {
+            new ChatMessage(ChatRole.System, capability.SystemPrompt),
+            new ChatMessage(ChatRole.User, userPrompt),
+        };
+
+        try
+        {
+            IChatClient client = _factory.Create(config);
+            return StreamDeltas(client, messages, cancellationToken);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static async IAsyncEnumerable<string> StreamDeltas(
+        IChatClient client,
+        List<ChatMessage> messages,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var options = new ChatOptions
+        {
+            ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeContent>(
+                JsonOptions, "recipe", "A complete recipe")
+        };
+
+        await foreach (var update in client.GetStreamingResponseAsync(
+            messages, options, cancellationToken))
+        {
+            if (!string.IsNullOrEmpty(update.Text))
+            {
+                yield return update.Text;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Parses the accumulated streaming JSON into a recipe entity. Returns null when the
+    /// model output is not valid recipe JSON.
+    /// </summary>
+    public Recipe? ParseRecipeContent(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            var generated = JsonSerializer.Deserialize<RecipeContent>(json, JsonOptions);
             if (generated == null)
             {
                 return null;
             }
 
             generated.Steps = NormalizeSteps(generated.Steps);
+            ConstrainGeneratedContent(generated);
 
             return _recipeMapper.ToEntity(generated);
         }
@@ -208,6 +299,51 @@ public class ChatService
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Keeps model output inside the bounds the save endpoint enforces so a recipe that
+    /// was streamed and accepted can always be persisted.
+    /// </summary>
+    private static void ConstrainGeneratedContent(RecipeContent content)
+    {
+        // Models use notes for serving suggestions and marketing copy rather than
+        // recipe information. Generated recipes keep the field empty.
+        content.Notes = null;
+
+        if (content.ServingCount < 1 || content.ServingCount > 100)
+        {
+            content.ServingCount = 4;
+        }
+
+        content.PrepTimeMinutes = Math.Clamp(content.PrepTimeMinutes, 0, 1440);
+        content.CookTimeMinutes = Math.Clamp(content.CookTimeMinutes, 0, 1440);
+
+        if (content.Difficulty is not (>= 1 and <= 3))
+        {
+            content.Difficulty = null;
+        }
+
+        content.Ingredients ??= [];
+
+        foreach (var ingredient in content.Ingredients)
+        {
+            if (!string.IsNullOrWhiteSpace(ingredient.Name))
+            {
+                continue;
+            }
+
+            // Some models put the whole ingredient line in note and leave name blank,
+            // which the save endpoint rejects with "Ingredient name is required."
+            if (!string.IsNullOrWhiteSpace(ingredient.Note))
+            {
+                ingredient.Name = ingredient.Note.Trim();
+                ingredient.Note = null;
+            }
+        }
+
+        content.Ingredients.RemoveAll(
+            ingredient => string.IsNullOrWhiteSpace(ingredient.Name));
     }
 
     public async Task<Recipe?> GenerateRecipeFromImageAsync(byte[] imageBytes, string contentType)
