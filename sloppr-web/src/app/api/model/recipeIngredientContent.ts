@@ -6,16 +6,27 @@
  */
 
 export interface RecipeIngredientContent {
+  /** The food item only, for example "all-purpose flour" or "chicken drumsticks". Never a sentence, instruction, or purpose. */
   name?: string;
   /**
+   * Numeric amount only, for example 2 or 0.5. Put words like "cups" in unit.
    * @nullable
    * @pattern ^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$
    */
   quantity?: number | string | null;
-  /** @nullable */
+  /**
+   * Measurement unit only, for example "cups", "tbsp", or "g".
+   * @nullable
+   */
   unit?: string | null;
-  /** @nullable */
+  /**
+   * Optional component name such as Sauce, Marinade, or Topping. Never a food category such as Vegetables, Protein, or Pantry.
+   * @nullable
+   */
   group?: string | null;
-  /** @nullable */
+  /**
+   * Optional preparation or substitution detail only, for example "finely chopped". Never the ingredient name or a whole ingredient line.
+   * @nullable
+   */
   note?: string | null;
 }
