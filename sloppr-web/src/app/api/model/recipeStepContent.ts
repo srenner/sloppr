@@ -6,7 +6,11 @@
  */
 
 export interface RecipeStepContent {
+  /** One cooking instruction. Never a section heading or group label. */
   instruction?: string;
-  /** @nullable */
+  /**
+   * Optional component name such as Sauce, Marinade, or Topping.
+   * @nullable
+   */
   group?: string | null;
 }
