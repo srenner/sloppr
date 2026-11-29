@@ -47,6 +47,7 @@ export class Home {
   protected readonly recipe = signal<RecipeDTO | null>(null);
   protected readonly recipeMarkdown = signal<string | null>(null);
   protected readonly streamedRecipe = signal<PartialRecipe | null>(null);
+  protected readonly streamError = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
   protected readonly importing = signal(false);
@@ -382,6 +383,7 @@ export class Home {
     const controller = new AbortController();
     this.recipeStream = controller;
     const partial = new PartialRecipeReader();
+    let settled = false;
 
     try {
       const response = await fetch(`/api/AiInference/recipes/${mealIdeaId}/stream`, {
@@ -406,11 +408,20 @@ export class Home {
         }
 
         buffer += decoder.decode(value, { stream: true });
-        buffer = this.consumeSse(buffer, partial);
+        const consumed = this.consumeSse(buffer, partial);
+        buffer = consumed.buffer;
+        settled = settled || consumed.settled;
       }
 
       buffer += decoder.decode();
-      this.consumeSse(buffer, partial);
+      const consumed = this.consumeSse(buffer, partial);
+      settled = settled || consumed.settled;
+
+      // The server always ends with `done` on success and `error` on failure;
+      // anything else means the connection dropped before the recipe finished.
+      if (!settled) {
+        this.failRecipeStream();
+      }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         return;
@@ -424,20 +435,24 @@ export class Home {
     }
   }
 
-  private consumeSse(buffer: string, partial: PartialRecipeReader): string {
+  private consumeSse(
+    buffer: string,
+    partial: PartialRecipeReader,
+  ): { buffer: string; settled: boolean } {
+    let settled = false;
     let boundary = buffer.indexOf('\n\n');
 
     while (boundary >= 0) {
       const frame = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
-      this.handleSseFrame(frame, partial);
+      settled = this.handleSseFrame(frame, partial) || settled;
       boundary = buffer.indexOf('\n\n');
     }
 
-    return buffer;
+    return { buffer, settled };
   }
 
-  private handleSseFrame(frame: string, partial: PartialRecipeReader): void {
+  private handleSseFrame(frame: string, partial: PartialRecipeReader): boolean {
     let event = 'message';
     const data: string[] = [];
 
@@ -450,7 +465,7 @@ export class Home {
     }
 
     if (data.length === 0) {
-      return;
+      return false;
     }
 
     const payload = data.join('\n');
@@ -462,7 +477,7 @@ export class Home {
       } catch {
         // Ignore a malformed fragment; the next frame may complete the JSON.
       }
-      return;
+      return false;
     }
 
     if (event === 'done') {
@@ -473,25 +488,51 @@ export class Home {
       } catch {
         this.failRecipeStream();
       }
-      return;
+      return true;
     }
 
     if (event === 'error') {
-      this.failRecipeStream();
+      this.failRecipeStream(this.readErrorMessage(payload));
+      return true;
+    }
+
+    return false;
+  }
+
+  private readErrorMessage(payload: string): string | undefined {
+    try {
+      const message = JSON.parse(payload) as unknown;
+      return typeof message === 'string' && message.trim() ? message : undefined;
+    } catch {
+      return undefined;
     }
   }
 
-  private failRecipeStream(): void {
-    this.loading.set(false);
-    this.activeIdea.set(null);
+  protected retryRecipeStream(): void {
+    const idea = this.activeIdea();
+    const id = idea ? this.ideaKey(idea) : null;
+    if (!id || this.loading() || this.saving()) {
+      return;
+    }
+
+    this.recipe.set(null);
+    this.recipeMarkdown.set(null);
     this.streamedRecipe.set(null);
-    this.phase.set('ideas');
-    this.error.set("Couldn't generate a recipe for that idea. Try again or pick another.");
+    this.loading.set(true);
+    void this.streamRecipe(Number(id));
+  }
+
+  private failRecipeStream(message?: string): void {
+    this.loading.set(false);
+    this.streamError.set(
+      message ?? "Couldn't finish that recipe. Try again, or go back and pick another idea.",
+    );
   }
 
   private cancelRecipeStream(): void {
     this.recipeStream?.abort();
     this.recipeStream = null;
+    this.streamError.set(null);
   }
 
   private persistRecipe(cookTonight: boolean): void {

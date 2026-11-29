@@ -36,6 +36,26 @@ describe('PartialRecipeReader', () => {
     expect(snapshot.steps.map((step) => step.instruction)).toEqual(['Chop', 'Cook']);
   });
 
+  it('drops steps that have no instruction text yet', () => {
+    const reader = new PartialRecipeReader();
+
+    const snapshot = reader.push(
+      '{"steps":[{"group":"Sauce"},{"instruction":"Simmer"},{"instruction":""},{"instruction":"  "}]}',
+    );
+
+    expect(snapshot.steps).toEqual([{ instruction: 'Simmer', group: undefined }]);
+  });
+
+  it('drops ingredients that have no name yet', () => {
+    const reader = new PartialRecipeReader();
+
+    const snapshot = reader.push(
+      '{"ingredients":[{},{"note":"finely chopped"},{"quantity":1,"unit":"cup"},{"name":"rice"},{"name":"  "}]}',
+    );
+
+    expect(snapshot.ingredients.map((ingredient) => ingredient.label)).toEqual(['rice']);
+  });
+
   it('ignores malformed input', () => {
     const reader = new PartialRecipeReader();
 

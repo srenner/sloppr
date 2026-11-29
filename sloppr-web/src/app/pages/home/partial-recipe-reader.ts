@@ -297,8 +297,16 @@ function toPartialRecipe(raw: unknown): PartialRecipe {
     cookTimeMinutes: asString(source['cookTimeMinutes']),
     difficulty: asString(source['difficulty']),
     notes: asString(source['notes']),
-    ingredients: asArray(source['ingredients']).map(toPartialIngredient),
-    steps: asArray(source['steps']).map(toPartialStep),
+    // Steps and ingredients arrive as soon as their `{` does. Skip entries that
+    // have no visible text yet so the streamed view never shows blank lines.
+    // Ingredients also wait for their name: an amount like "1 cup" on its own is
+    // not a useful ingredient line.
+    ingredients: asArray(source['ingredients'])
+      .map(toPartialIngredient)
+      .filter((ingredient) => !!ingredient.name?.trim()),
+    steps: asArray(source['steps'])
+      .map(toPartialStep)
+      .filter((step) => !!step.instruction?.trim()),
   };
 }
 

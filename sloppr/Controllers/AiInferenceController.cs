@@ -119,12 +119,13 @@ namespace sloppr.Controllers
                 return;
             }
 
-            var recipe = chatService.ParseRecipeContent(accumulated.ToString());
+            var (recipe, parseError) = chatService.ParseRecipeContent(accumulated.ToString());
             if (recipe == null)
             {
                 await WriteEventAsync(
                     "error",
-                    JsonSerializer.Serialize("The recipe model returned an invalid response."),
+                    JsonSerializer.Serialize(
+                        $"The recipe model returned an invalid response. {parseError}"),
                     cancellationToken);
                 return;
             }

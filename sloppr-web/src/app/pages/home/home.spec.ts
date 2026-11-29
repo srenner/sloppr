@@ -45,8 +45,12 @@ class RecipeStream {
     this.controller.close();
   }
 
-  error(): void {
-    this.controller.enqueue(this.encoder.encode(frame('error', JSON.stringify('failed'))));
+  error(message = 'The recipe model is unavailable.'): void {
+    this.controller.enqueue(this.encoder.encode(frame('error', JSON.stringify(message))));
+    this.controller.close();
+  }
+
+  close(): void {
     this.controller.close();
   }
 }
@@ -311,7 +315,73 @@ describe('Home', () => {
     fixture.detectChanges();
   });
 
-  it('reports a stream error and returns to the ideas', async () => {
+  it('keeps the partial recipe and offers a retry when streaming fails', async () => {
+    generateIdeas();
+    const stream = new RecipeStream();
+
+    const card = fixture.nativeElement.querySelector(
+      '[data-testid="idea-card"]',
+    ) as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    stream.delta('{"name":"Chicken Rice Bowl","steps":[{"instruction":"Cook the rice."}]}');
+    await settle();
+    stream.error('The recipe model is unavailable.');
+    await settle();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('The recipe model is unavailable.');
+    expect(fixture.nativeElement.textContent).toContain('Chicken Rice Bowl');
+    expect(fixture.nativeElement.querySelector('[data-testid="retry-recipe"]')).toBeTruthy();
+  });
+
+  it('does not render blank steps while the recipe streams', async () => {
+    generateIdeas();
+    const stream = new RecipeStream();
+
+    const card = fixture.nativeElement.querySelector(
+      '[data-testid="idea-card"]',
+    ) as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    stream.delta(
+      '{"name":"Chicken Rice Bowl","steps":[{"group":"Preparation"},{"instruction":"Co',
+    );
+    await settle();
+
+    const steps = fixture.nativeElement.querySelectorAll('ol li') as NodeListOf<HTMLElement>;
+    expect(steps.length).toBe(1);
+    expect(steps[0].textContent).toContain('Co');
+
+    stream.done(recipe(1));
+    await settle();
+    http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
+    fixture.detectChanges();
+  });
+
+  it('reports a dropped stream and keeps what arrived', async () => {
+    generateIdeas();
+    const stream = new RecipeStream();
+
+    const card = fixture.nativeElement.querySelector(
+      '[data-testid="idea-card"]',
+    ) as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    stream.delta('{"name":"Chicken Rice Bowl"}');
+    await settle();
+    stream.close();
+    await settle();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain("Couldn't finish that recipe");
+    expect(fixture.nativeElement.textContent).toContain('Chicken Rice Bowl');
+  });
+
+  it('restarts the stream when the user retries', async () => {
     generateIdeas();
     const stream = new RecipeStream();
 
@@ -324,9 +394,19 @@ describe('Home', () => {
     stream.error();
     await settle();
 
-    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
-    expect(alert.textContent).toContain("Couldn't generate a recipe");
-    expect(fixture.nativeElement.textContent).toContain('Idea Two');
+    const retry = new RecipeStream();
+    click('retry-recipe');
+    await settle();
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(2);
+
+    retry.delta('{"name":"Second Try"}');
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('Second Try');
+
+    retry.done(recipe(1));
+    await settle();
+    http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
+    fixture.detectChanges();
   });
 
   it('saves and marks the recipe for tonight', async () => {

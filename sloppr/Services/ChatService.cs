@@ -202,7 +202,7 @@ public class ChatService
                         JsonOptions, "recipe", "A complete recipe")
                 });
 
-            return ParseRecipeContent(response.Text);
+            return ParseRecipeContent(response.Text).Recipe;
         }
         catch (Exception)
         {
@@ -286,40 +286,73 @@ public class ChatService
     }
 
     /// <summary>
-    /// Parses the accumulated streaming JSON into a recipe entity. Returns null when the
-    /// model output is not valid recipe JSON.
+    /// Parses the accumulated streaming JSON into a recipe entity. Returns a null recipe
+    /// and a short reason when the model output is not a valid recipe.
     /// </summary>
-    public Recipe? ParseRecipeContent(string? json)
+    public (Recipe? Recipe, string? Error) ParseRecipeContent(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
-            return null;
+            return (null, "The response was empty.");
         }
 
+        RecipeContent? generated;
         try
         {
-            var generated = JsonSerializer.Deserialize<RecipeContent>(json, JsonOptions);
-            if (generated == null)
+            // Read a single JSON value so leading or trailing prose and code fences do
+            // not invalidate an otherwise complete recipe object.
+            var start = json.IndexOf('{');
+            if (start < 0)
             {
-                return null;
+                return (null, "The response did not contain a recipe object.");
             }
 
-            generated.Steps = NormalizeSteps(generated.Steps);
-            ConstrainGeneratedContent(generated);
+            var reader = new Utf8JsonReader(
+                Encoding.UTF8.GetBytes(json[start..]),
+                new JsonReaderOptions
+                {
+                    AllowTrailingCommas = true,
+                    CommentHandling = JsonCommentHandling.Skip
+                });
 
-            if (RecipeContentJson.Validate(generated).Count > 0
-                || generated.Steps.Count == 0
-                || generated.Ingredients.Any(IsInstructionText))
+            if (!reader.Read())
             {
-                return null;
+                return (null, "The response was not valid JSON.");
             }
 
-            return _recipeMapper.ToEntity(generated);
+            using var document = JsonDocument.ParseValue(ref reader);
+            generated = document.Deserialize<RecipeContent>(JsonOptions);
         }
-        catch (Exception)
+        catch (JsonException exception)
         {
-            return null;
+            return (null, $"The response was not valid JSON ({exception.Message})");
         }
+
+        if (generated == null)
+        {
+            return (null, "The response was not valid JSON.");
+        }
+
+        generated.Steps = NormalizeSteps(generated.Steps);
+        ConstrainGeneratedContent(generated);
+
+        var errors = RecipeContentJson.Validate(generated);
+        if (errors.Count > 0)
+        {
+            return (null, errors[0]);
+        }
+
+        if (generated.Steps.Count == 0)
+        {
+            return (null, "The response had no cooking steps.");
+        }
+
+        if (generated.Ingredients.Any(IsInstructionText))
+        {
+            return (null, "An ingredient looked like an instruction.");
+        }
+
+        return (_recipeMapper.ToEntity(generated), null);
     }
 
     /// <summary>

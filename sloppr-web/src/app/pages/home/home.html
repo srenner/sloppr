@@ -206,7 +206,7 @@
             aria-live="polite"
           >
             <p class="text-sm font-medium tracking-wide text-fg-subtle uppercase">
-              Writing the recipe…
+              {{ streamError() ? 'Recipe stopped early' : 'Writing the recipe…' }}
             </p>
 
             @if (streamedRecipe()?.name; as name) {
@@ -239,7 +239,7 @@
               </ol>
             }
           </article>
-        } @else {
+        } @else if (!streamError()) {
           <div class="text-center" aria-live="polite">
             @if (recipeTitle(); as title) {
               <h2 class="text-2xl font-semibold text-fg">{{ title }}</h2>
@@ -247,6 +247,24 @@
             <p class="mt-2 text-sm text-fg-subtle">
               {{ importMode() ? 'Assembling the recipe…' : 'Writing the recipe…' }}
             </p>
+          </div>
+        }
+
+        @if (streamError(); as message) {
+          <div
+            role="alert"
+            class="mt-4 rounded-lg border border-danger-border bg-danger-surface px-4 py-3 text-sm text-danger"
+          >
+            <p>{{ message }}</p>
+            <button
+              type="button"
+              data-testid="retry-recipe"
+              class="mt-3 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-40"
+              [disabled]="loading() || saving()"
+              (click)="retryRecipeStream()"
+            >
+              Try again
+            </button>
           </div>
         }
       </div>
