@@ -59,10 +59,8 @@ function frame(event: string, data: string): string {
   return `event: ${event}\ndata: ${data}\n\n`;
 }
 
-function recipe(mealIdeaId: number): RecipeDTO {
+function recipe(): RecipeDTO {
   return {
-    id: 0,
-    mealIdeaId,
     content: {
       name: 'Chicken Rice Bowl',
       description: 'A quick bowl.',
@@ -135,7 +133,7 @@ describe('Home', () => {
     card.click();
     fixture.detectChanges();
 
-    const preview = recipe(1);
+    const preview = recipe();
     stream.delta(JSON.stringify(preview.content));
     stream.done(preview);
     await settle();
@@ -208,9 +206,7 @@ describe('Home', () => {
     expect(request.request.body.imageBase64.length).toBeGreaterThan(0);
 
     const imported: RecipeDTO = {
-      ...recipe(0),
-      mealIdeaId: null,
-      sourceType: 'Import',
+      ...recipe(),
     };
     request.flush(imported);
     fixture.detectChanges();
@@ -273,7 +269,7 @@ describe('Home', () => {
     expect(text).toContain('Idea One');
     expect(text).toContain('Writing the recipe…');
 
-    const preview = recipe(1);
+    const preview = recipe();
     stream.delta(JSON.stringify(preview.content).slice(0, 30));
     await settle();
 
@@ -309,7 +305,7 @@ describe('Home', () => {
     expect(text).toContain('1 cup na');
     expect(text).not.toContain('Save and cook tonight');
 
-    stream.done(recipe(1));
+    stream.done(recipe());
     await settle();
     http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
     fixture.detectChanges();
@@ -346,16 +342,14 @@ describe('Home', () => {
     card.click();
     fixture.detectChanges();
 
-    stream.delta(
-      '{"name":"Chicken Rice Bowl","steps":[{"group":"Preparation"},{"instruction":"Co',
-    );
+    stream.delta('{"name":"Chicken Rice Bowl","steps":[{"group":"Preparation"},{"instruction":"Co');
     await settle();
 
     const steps = fixture.nativeElement.querySelectorAll('ol li') as NodeListOf<HTMLElement>;
     expect(steps.length).toBe(1);
     expect(steps[0].textContent).toContain('Co');
 
-    stream.done(recipe(1));
+    stream.done(recipe());
     await settle();
     http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
     fixture.detectChanges();
@@ -403,7 +397,7 @@ describe('Home', () => {
     await settle();
     expect(fixture.nativeElement.textContent).toContain('Second Try');
 
-    retry.done(recipe(1));
+    retry.done(recipe());
     await settle();
     http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
     fixture.detectChanges();
@@ -421,7 +415,7 @@ describe('Home', () => {
       { instruction: 'Cook the rice.', group: null },
     ]);
     expect(save.request.body.mealIdeaId).toBe(1);
-    save.flush({ ...recipe(1), id: 9 });
+    save.flush({ ...recipe(), id: 9 });
 
     const approval = http.expectOne('/api/MealIdeas/1/approval');
     expect(approval.request.method).toBe('PUT');
@@ -458,7 +452,7 @@ describe('Home', () => {
     await openFirstIdea();
     click('save-later');
 
-    http.expectOne('/api/Recipes').flush({ ...recipe(1), id: 9 });
+    http.expectOne('/api/Recipes').flush({ ...recipe(), id: 9 });
     fixture.detectChanges();
 
     const text = fixture.nativeElement.textContent as string;
@@ -505,7 +499,7 @@ describe('Home', () => {
   });
 
   it('imports a pasted image and saves it to the family cookbook', async () => {
-    const imported = await importRecipe();
+    await importRecipe();
 
     expect(fixture.nativeElement.textContent).toContain('Save to family cookbook');
 
@@ -515,7 +509,7 @@ describe('Home', () => {
     expect(save.request.method).toBe('POST');
     expect(save.request.body.sourceType).toBe('Import');
     expect(save.request.body.mealIdeaId).toBeNull();
-    save.flush({ ...imported, id: 9 });
+    save.flush({ id: 9 });
     fixture.detectChanges();
 
     const cookbooks = http.expectOne('/api/Cookbooks');
@@ -523,13 +517,7 @@ describe('Home', () => {
     fixture.detectChanges();
 
     const add = http.expectOne('/api/Cookbooks/1/entries/from-recipe/9');
-    add.flush({
-      id: 5,
-      cookbookId: 1,
-      sourceRecipeId: 9,
-      currentVersionNumber: 1,
-      content: imported.content,
-    });
+    add.flush({ id: 5 });
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('added to your family cookbook');
@@ -568,9 +556,7 @@ describe('Home', () => {
 
     const request = http.expectOne('/api/AiInference/recipes/from-image');
     const imported: RecipeDTO = {
-      ...recipe(0),
-      mealIdeaId: null,
-      sourceType: 'Import',
+      ...recipe(),
     };
     request.flush(imported);
     fixture.detectChanges();

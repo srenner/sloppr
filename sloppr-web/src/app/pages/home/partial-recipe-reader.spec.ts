@@ -36,6 +36,14 @@ describe('PartialRecipeReader', () => {
     expect(snapshot.steps.map((step) => step.instruction)).toEqual(['Chop', 'Cook']);
   });
 
+  it('reads steps from an alternate key', () => {
+    const reader = new PartialRecipeReader();
+
+    const snapshot = reader.push('{"instructions":["Chop","Cook"]}');
+
+    expect(snapshot.steps.map((step) => step.instruction)).toEqual(['Chop', 'Cook']);
+  });
+
   it('drops steps that have no instruction text yet', () => {
     const reader = new PartialRecipeReader();
 

@@ -9,18 +9,21 @@ namespace sloppr.Services;
 public class CookbookService : ICookbookService
 {
     private readonly ApplicationDbContext _db;
+    private readonly IRecipeService _recipes;
 
-    public CookbookService(ApplicationDbContext db) => _db = db;
+    public CookbookService(ApplicationDbContext db, IRecipeService recipes)
+    {
+        _db = db;
+        _recipes = recipes;
+    }
 
     public async Task EnsureSeededAsync()
     {
-        if (await _db.Cookbooks.AnyAsync())
+        if (!await _db.Cookbooks.AnyAsync())
         {
-            return;
+            _db.Cookbooks.Add(new Cookbook { Name = "Family Cookbook" });
+            await _db.SaveChangesAsync();
         }
-
-        _db.Cookbooks.Add(new Cookbook { Name = "Family Cookbook" });
-        await _db.SaveChangesAsync();
     }
 
     public async Task<IReadOnlyList<CookbookDTO>> GetCookbooksAsync()
@@ -95,8 +98,6 @@ public class CookbookService : ICookbookService
             return null;
         }
 
-        RecipeContentJson.Normalize(request.Content);
-
         var entry = new CookbookEntry
         {
             CookbookId = cookbookId,
@@ -117,15 +118,6 @@ public class CookbookService : ICookbookService
             return null;
         }
 
-        var recipe = await _db.Recipes
-            .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.Id == recipeId);
-
-        if (recipe == null)
-        {
-            return null;
-        }
-
         var existing = await _db.CookbookEntries
             .AsNoTracking()
             .FirstOrDefaultAsync(e => e.CookbookId == cookbookId && e.SourceRecipeId == recipeId);
@@ -142,15 +134,19 @@ public class CookbookService : ICookbookService
             }
         }
 
-        var content = RecipeContentJson.Deserialize(recipe.ContentJson);
+        var document = await _recipes.GetDocumentAsync(recipeId);
+        if (document == null)
+        {
+            return null;
+        }
 
         var entry = new CookbookEntry
         {
             CookbookId = cookbookId,
-            SourceRecipeId = recipe.Id,
+            SourceRecipeId = recipeId,
             CurrentVersionNumber = 1
         };
-        entry.Versions.Add(CreateVersion(1, content, null));
+        entry.Versions.Add(CreateVersion(1, document, null));
 
         _db.CookbookEntries.Add(entry);
         await _db.SaveChangesAsync();
@@ -167,8 +163,6 @@ public class CookbookService : ICookbookService
         {
             return null;
         }
-
-        RecipeContentJson.Normalize(request.Content);
 
         var versionNumber = entry.CurrentVersionNumber + 1;
         var version = CreateVersion(versionNumber, request.Content, request.ChangeNote);
@@ -195,18 +189,42 @@ public class CookbookService : ICookbookService
         return true;
     }
 
-    private static CookbookEntryVersion CreateVersion(int versionNumber, RecipeContent content, string? changeNote)
+    private static CookbookEntryVersion CreateVersion(
+        int versionNumber,
+        RecipeContent content,
+        string? changeNote)
     {
+        content.Normalize();
+
         return new CookbookEntryVersion
         {
             VersionNumber = versionNumber,
-            ContentJson = RecipeContentJson.Serialize(content),
+            Markdown = RecipeMarkdown.RenderBody(content),
             Name = content.Name,
             Description = content.Description,
             ServingCount = content.ServingCount,
             PrepTimeMinutes = content.PrepTimeMinutes,
             CookTimeMinutes = content.CookTimeMinutes,
             Difficulty = content.Difficulty,
+            ChangeNote = changeNote
+        };
+    }
+
+    private static CookbookEntryVersion CreateVersion(
+        int versionNumber,
+        RecipeDocumentDTO document,
+        string? changeNote)
+    {
+        return new CookbookEntryVersion
+        {
+            VersionNumber = versionNumber,
+            Markdown = document.Markdown,
+            Name = document.Name,
+            Description = document.Description,
+            ServingCount = document.ServingCount,
+            PrepTimeMinutes = document.PrepTimeMinutes,
+            CookTimeMinutes = document.CookTimeMinutes,
+            Difficulty = document.Difficulty,
             ChangeNote = changeNote
         };
     }
@@ -219,7 +237,13 @@ public class CookbookService : ICookbookService
             CookbookId = entry.CookbookId,
             SourceRecipeId = entry.SourceRecipeId,
             CurrentVersionNumber = version.VersionNumber,
-            Content = RecipeContentJson.Deserialize(version.ContentJson),
+            Name = version.Name,
+            Description = version.Description,
+            ServingCount = version.ServingCount,
+            PrepTimeMinutes = version.PrepTimeMinutes,
+            CookTimeMinutes = version.CookTimeMinutes,
+            Difficulty = version.Difficulty,
+            Markdown = version.Markdown,
             DateCreated = entry.DateCreated,
             DateUpdated = entry.DateUpdated
         };

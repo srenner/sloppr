@@ -213,10 +213,6 @@
               <h2 class="mt-2 text-2xl font-semibold text-fg">{{ name }}</h2>
             }
 
-            @if (streamedRecipe()?.description; as description) {
-              <p class="mt-2 text-sm text-fg-muted">{{ description }}</p>
-            }
-
             @if (streamedRecipe()?.ingredients?.length) {
               <h3 class="mt-6 text-sm font-semibold tracking-wide text-fg-subtle uppercase">
                 Ingredients
@@ -237,6 +233,13 @@
                   <li>{{ step.instruction }}</li>
                 }
               </ol>
+            }
+
+            @if (streamedRecipe()?.notes; as notes) {
+              <h3 class="mt-6 text-sm font-semibold tracking-wide text-fg-subtle uppercase">
+                Notes
+              </h3>
+              <p class="mt-2 whitespace-pre-line text-sm text-fg-muted">{{ notes }}</p>
             }
           </article>
         } @else if (!streamError()) {

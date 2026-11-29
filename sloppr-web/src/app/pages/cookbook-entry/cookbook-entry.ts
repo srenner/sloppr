@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CookbooksService } from '../../api/cookbooks/cookbooks.service';
-import { RecipesService } from '../../api/recipes/recipes.service';
+import type { CookbookEntryDTO } from '../../api/model';
 import { MarkdownView } from '../../components/markdown-view/markdown-view';
 
 @Component({
@@ -12,10 +12,9 @@ import { MarkdownView } from '../../components/markdown-view/markdown-view';
 })
 export class CookbookEntry {
   private readonly cookbooks = inject(CookbooksService);
-  private readonly recipes = inject(RecipesService);
   private readonly route = inject(ActivatedRoute);
 
-  protected readonly markdown = signal<string | null>(null);
+  protected readonly entry = signal<CookbookEntryDTO | null>(null);
   protected readonly loading = signal(true);
   protected readonly error = signal<string | null>(null);
 
@@ -32,22 +31,27 @@ export class CookbookEntry {
       .getApiCookbooksCookbookIdEntriesEntryId(cookbookId, entryId, 'application/json')
       .subscribe({
         next: (entry) => {
-          this.recipes.postApiRecipesMarkdown({ content: entry.content }).subscribe({
-            next: (markdown) => {
-              this.markdown.set(markdown);
-              this.loading.set(false);
-            },
-            error: () => {
-              this.loading.set(false);
-              this.error.set("Couldn't render that recipe.");
-            },
-          });
+          this.entry.set(entry);
+          this.loading.set(false);
         },
         error: () => {
           this.loading.set(false);
           this.error.set("Couldn't load that recipe.");
         },
       });
+  }
+
+  protected difficultyLabel(difficulty: number | string | null | undefined): string | null {
+    switch (Number(difficulty)) {
+      case 1:
+        return 'Easy';
+      case 2:
+        return 'Medium';
+      case 3:
+        return 'Hard';
+      default:
+        return null;
+    }
   }
 
   protected print(): void {

@@ -60,3 +60,4 @@ _docs/private/*
 *.db
 *.db-shm
 *.db-wal
+recipes/

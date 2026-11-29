@@ -49,7 +49,12 @@ public class AiCapabilitySettingService(IServiceScopeFactory scopeFactory)
                 db.AiCapabilitySettings.Add(setting);
                 settings.Add(setting);
             }
-            else if (string.IsNullOrWhiteSpace(setting.SystemPrompt))
+            else if (string.IsNullOrWhiteSpace(setting.SystemPrompt)
+                || (capability == AiCapabilityType.RecipeGeneration
+                    && string.Equals(
+                        setting.SystemPrompt.Trim(),
+                        DefaultContent.LegacyRecipeGenerationPrompt.Trim(),
+                        StringComparison.Ordinal)))
             {
                 setting.SystemPrompt = GetDefaults(capability).Prompt;
             }

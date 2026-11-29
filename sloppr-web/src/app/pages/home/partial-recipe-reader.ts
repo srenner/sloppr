@@ -301,16 +301,31 @@ function toPartialRecipe(raw: unknown): PartialRecipe {
     // have no visible text yet so the streamed view never shows blank lines.
     // Ingredients also wait for their name: an amount like "1 cup" on its own is
     // not a useful ingredient line.
-    ingredients: asArray(source['ingredients'])
+    ingredients: asArray(firstValue(source, ['ingredients', 'items']))
       .map(toPartialIngredient)
       .filter((ingredient) => !!ingredient.name?.trim()),
-    steps: asArray(source['steps'])
+    steps: asArray(
+      firstValue(source, [
+        'steps',
+        'step',
+        'instructions',
+        'directions',
+        'method',
+        'procedure',
+        'recipeSteps',
+        'cookingSteps',
+      ]),
+    )
       .map(toPartialStep)
       .filter((step) => !!step.instruction?.trim()),
   };
 }
 
 function toPartialIngredient(raw: unknown): PartialRecipeIngredient {
+  if (typeof raw === 'string') {
+    return { name: raw, label: raw };
+  }
+
   const source = isRecord(raw) ? raw : {};
   const ingredient: PartialRecipeIngredient = {
     name: asString(source['name']),
@@ -321,6 +336,11 @@ function toPartialIngredient(raw: unknown): PartialRecipeIngredient {
     label: '',
   };
 
+  if (!ingredient.name?.trim() && ingredient.note?.trim()) {
+    ingredient.name = ingredient.note.trim();
+    ingredient.note = undefined;
+  }
+
   ingredient.label = [ingredient.quantity, ingredient.unit, ingredient.name]
     .filter((part): part is string => !!part)
     .join(' ');
@@ -329,12 +349,31 @@ function toPartialIngredient(raw: unknown): PartialRecipeIngredient {
 }
 
 function toPartialStep(raw: unknown): PartialRecipeStep {
+  if (typeof raw === 'string') {
+    return { instruction: raw };
+  }
+
   const source = isRecord(raw) ? raw : {};
 
   return {
-    instruction: asString(source['instruction']),
+    instruction: asString(firstValue(source, ['instruction', 'step', 'text', 'description'])),
     group: asString(source['group']),
   };
+}
+
+function firstValue(source: Record<string, unknown>, keys: string[]): unknown {
+  const lookup = new Map(
+    Object.keys(source).map((key) => [key.toLowerCase(), key] as const),
+  );
+
+  for (const key of keys) {
+    const actual = lookup.get(key.toLowerCase());
+    if (actual !== undefined) {
+      return source[actual];
+    }
+  }
+
+  return undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

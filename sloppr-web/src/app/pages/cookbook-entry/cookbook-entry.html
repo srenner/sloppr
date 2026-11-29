@@ -27,11 +27,34 @@
       >
         {{ message }}
       </p>
-    } @else if (markdown(); as content) {
+    } @else if (entry(); as doc) {
       <article
         class="recipe-paper mx-auto bg-surface px-8 py-10 shadow-xl sm:px-12 sm:py-14 print:px-0 print:py-0 print:shadow-none"
       >
-        <app-markdown-view [markdown]="content" />
+        <dl
+          class="mb-6 flex flex-wrap gap-x-5 gap-y-2 border-b border-border pb-4 text-sm text-fg-subtle"
+        >
+          <div>
+            <dt class="sr-only">Servings</dt>
+            <dd>Serves {{ doc.servingCount }}</dd>
+          </div>
+          <div>
+            <dt class="sr-only">Prep time</dt>
+            <dd>{{ doc.prepTimeMinutes }} min prep</dd>
+          </div>
+          <div>
+            <dt class="sr-only">Cook time</dt>
+            <dd>{{ doc.cookTimeMinutes }} min cook</dd>
+          </div>
+          @if (difficultyLabel(doc.difficulty); as label) {
+            <div>
+              <dt class="sr-only">Difficulty</dt>
+              <dd>{{ label }}</dd>
+            </div>
+          }
+        </dl>
+
+        <app-markdown-view [markdown]="doc.markdown" />
       </article>
     }
   </div>

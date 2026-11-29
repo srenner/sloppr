@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using sloppr.DataAccess;
@@ -54,7 +55,8 @@ public class AiProviderService(ApplicationDbContext db,
         var provider = await GetByIdWithModelsAsync(providerId);
         if (provider != null)
         {
-            var discoverUrl = provider.BaseUrl + _providerTypeSettings.Types[provider.ProviderType].ModelDiscoveryPath;
+            var config = _providerTypeSettings.Types[provider.ProviderType];
+            var discoverUrl = provider.BaseUrl + config.ModelDiscoveryPath;
             try
             {
                 var httpClient = _httpClientFactory.CreateClient();
@@ -70,19 +72,54 @@ public class AiProviderService(ApplicationDbContext db,
                     .Select(m => m.Identifier)
                     .ToListAsync();
                 var known = knownIdentifiers.ToHashSet();
+                var newModels = models.Where(m => !known.Contains(m.Identifier)).ToList();
 
-                return models.Where(m => !known.Contains(m.Identifier)).ToList();
+                await PopulateCapabilitiesAsync(provider, provider.ProviderModels, httpClient);
+                await PopulateCapabilitiesAsync(provider, newModels, httpClient);
+                await _db.SaveChangesAsync();
+
+                return newModels;
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 //
             }
         }
-        else
-        {
-            // no provider, nothing to do
-        }
         return new();
+    }
+
+    private async Task PopulateCapabilitiesAsync(
+        AiProvider provider,
+        IEnumerable<AiModel> models,
+        HttpClient httpClient)
+    {
+        var capabilityPath = _providerTypeSettings.Types[provider.ProviderType].CapabilityPath;
+        if (string.IsNullOrWhiteSpace(capabilityPath))
+        {
+            return;
+        }
+
+        foreach (var model in models)
+        {
+            try
+            {
+                using var response = await httpClient.PostAsJsonAsync(
+                    provider.BaseUrl + capabilityPath,
+                    new { model = model.Identifier });
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    continue;
+                }
+
+                var body = await response.Content.ReadAsStringAsync();
+                model.Capabilities = _modelDiscoveryService.ParseCapabilities(body);
+            }
+            catch (Exception)
+            {
+                // Leave capabilities unset and keep discovery working.
+            }
+        }
     }
 
     public async Task<AiProvider?> CheckHealthAsync(int id)

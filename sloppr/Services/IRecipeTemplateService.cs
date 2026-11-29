@@ -5,8 +5,6 @@ namespace sloppr.Services;
 
 public interface IRecipeTemplateService
 {
-    Task<string> RenderAsync(RecipeDTO recipe, string? templateName = null);
-
     Task<IReadOnlyList<RecipeTemplate>> GetAllAsync();
 
     Task<RecipeTemplate?> GetByNameAsync(string name);

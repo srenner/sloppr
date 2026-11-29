@@ -2,8 +2,25 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import type { CookbookEntryDTO, CookbookEntrySummaryDTO } from '../../api/model';
+import type { CookbookEntryDTO, CookbookEntrySummaryDTO, RecipeDocumentDTO } from '../../api/model';
 import { RecipePaper } from './recipe-paper';
+
+function recipeDocument(): RecipeDocumentDTO {
+  return {
+    id: 7,
+    name: 'Chicken Rice Bowl',
+    description: 'A quick bowl.',
+    servingCount: 2,
+    prepTimeMinutes: 5,
+    cookTimeMinutes: 10,
+    difficulty: 2,
+    sourceType: 'Llm',
+    mealIdeaId: null,
+    markdown: '# Chicken Rice Bowl\n\nA quick bowl.',
+    dateCreated: '2026-01-01T00:00:00Z',
+    dateUpdated: '2026-01-01T00:00:00Z',
+  };
+}
 
 function cookbookEntrySummary(id: number, sourceRecipeId: number): CookbookEntrySummaryDTO {
   return {
@@ -28,7 +45,13 @@ function cookbookEntry(id: number, sourceRecipeId: number): CookbookEntryDTO {
     cookbookId: 1,
     sourceRecipeId,
     currentVersionNumber: 1,
-    content: { name: 'Chicken Rice Bowl', description: 'A quick bowl.' },
+    name: 'Chicken Rice Bowl',
+    description: 'A quick bowl.',
+    servingCount: 2,
+    prepTimeMinutes: 5,
+    cookTimeMinutes: 10,
+    difficulty: 2,
+    markdown: '# Chicken Rice Bowl\n\nA quick bowl.',
     dateCreated: '2026-01-01T00:00:00Z',
     dateUpdated: '2026-01-01T00:00:00Z',
   };
@@ -61,8 +84,8 @@ describe('RecipePaper', () => {
     http.verify();
   });
 
-  function flushMarkdown(): void {
-    http.expectOne('/api/Recipes/7/markdown').flush('# Chicken Rice Bowl\n\nA quick bowl.');
+  function flushRecipe(): void {
+    http.expectOne('/api/Recipes/7').flush(recipeDocument());
   }
 
   function flushCookbook(entries: CookbookEntrySummaryDTO[]): void {
@@ -79,16 +102,17 @@ describe('RecipePaper', () => {
   }
 
   it('renders the recipe markdown', () => {
-    flushMarkdown();
+    flushRecipe();
     flushCookbook([]);
 
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Chicken Rice Bowl');
     expect(text).toContain('A quick bowl.');
+    expect(text).toContain('Serves 2');
   });
 
   it('shows an error when the recipe cannot be loaded', () => {
-    http.expectOne('/api/Recipes/7/markdown').flush(null, { status: 404, statusText: 'Not Found' });
+    http.expectOne('/api/Recipes/7').flush(null, { status: 404, statusText: 'Not Found' });
     fixture.detectChanges();
 
     const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
@@ -96,7 +120,7 @@ describe('RecipePaper', () => {
   });
 
   it('adds the recipe to the family cookbook', () => {
-    flushMarkdown();
+    flushRecipe();
     flushCookbook([]);
 
     const add = fixture.nativeElement.querySelector(
@@ -119,7 +143,7 @@ describe('RecipePaper', () => {
   });
 
   it('shows remove when the recipe is already in the family cookbook', () => {
-    flushMarkdown();
+    flushRecipe();
     flushCookbook([cookbookEntrySummary(10, 7)]);
 
     expect(
@@ -129,7 +153,7 @@ describe('RecipePaper', () => {
   });
 
   it('removes the recipe from the family cookbook', () => {
-    flushMarkdown();
+    flushRecipe();
     flushCookbook([cookbookEntrySummary(10, 7)]);
 
     (
@@ -149,7 +173,7 @@ describe('RecipePaper', () => {
   });
 
   it('shows an error when adding to the cookbook fails', () => {
-    flushMarkdown();
+    flushRecipe();
     flushCookbook([]);
 
     (

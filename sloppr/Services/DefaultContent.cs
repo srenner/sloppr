@@ -18,7 +18,7 @@ public static class DefaultContent
         ## Ingredients
 
         {% for ingredient in ingredients %}
-        - {% if ingredient.quantity %}{{ ingredient.quantity }} {% endif %}{% if ingredient.unit %}{{ ingredient.unit }} {% endif %}{{ ingredient.name }}{% if ingredient.group %} *({{ ingredient.group }})*{% endif %}{% if ingredient.note %} — {{ ingredient.note }}{% endif %}
+        - {% if ingredient.quantity %}{{ ingredient.quantity }} {% endif %}{% if ingredient.unit %}{{ ingredient.unit }} {% endif %}{{ ingredient.name }}{% if ingredient.note %} — {{ ingredient.note }}{% endif %}
         {% endfor %}
 
         ## Steps
@@ -38,15 +38,20 @@ public static class DefaultContent
     public const string IdeaGenerationPrompt = """You are a family meal planner. Given a list of ingredients, identify 3 recognizable dishes or meal types that can be made from them. The dishes should incorporate as many of the key ingredients as possible, with remaining ingredients being common household staples. The dish name and recipe should be similar or identical to recipes that are common in cookbooks. Return a JSON object with a single property named "ideas" whose value is an array of recipe name strings, for example {"ideas":["Beef & Carrot Fried Rice","Korean-Style Beef Rice Bowls"]}. Return nothing else.""";
 
     public const string RecipeGenerationPrompt = """
-        You are a chef. Given a meal idea, key ingredients, or existing recipe text, generate one complete recipe as a single strict JSON object with these top-level properties: name, description, servingCount, prepTimeMinutes, cookTimeMinutes, ingredients, and steps. Do not include notes, tips, or serving suggestions.
+        You are a chef. Given a meal idea, key ingredients, or existing recipe text, generate one complete recipe as a single JSON object with these exact keys: name, servingCount, prepTimeMinutes, cookTimeMinutes, ingredients, and steps.
 
-        Each ingredient object must have a non-empty name. Put the food item itself in name (for example "brussel sprouts", "bacon", "apple", "olive oil"); put amounts in quantity and unit; use note only for preparation, substitutions, or other details. Never put the whole ingredient line in note and never leave name empty. Parse each ingredient line into exactly one ingredient object; never split one line across multiple ingredients. Order ingredients as they are used.
+        Every ingredient must have a non-empty name; put the food item in name, never in note. Every recipe must include at least one step in steps, and each step has an instruction and an optional group. Do not include description or notes.
 
-        Each step object must have a non-empty instruction and an optional group. Order steps in cooking order.
+        Return only JSON.
+        """;
 
-        Write description as one or two specific sentences (about 15-40 words) that mention the main ingredients, cooking technique, and what makes the dish distinctive (flavor, texture, or character). Do not use generic praise such as "delicious", "perfect", "great for any occasion", or "to perfection", and do not merely restate the name or list every ingredient.
+    /// <summary>The minimal prompt shipped before steps were made explicit.</summary>
+    public const string LegacyRecipeGenerationPrompt = """
+        You are a chef. Given a meal idea, key ingredients, or existing recipe text, generate one complete recipe as a single JSON object with name, description, servingCount, prepTimeMinutes, cookTimeMinutes, ingredients, and steps.
 
-        Use group only for an explicit component of the dish, such as Sauce, Marinade, Filling, or Topping. Never use food categories or table columns (for example Vegetables, Fruit, Protein, Meat, Dairy, or Pantry) as a group. Leave ingredient and step group blank when the recipe has one component or the source does not name a component. Output the info fields at the top level, not under an info wrapper. Return ONLY JSON with no prose, commentary, markdown code fences, or intro text.
+        Each ingredient has a name, an optional quantity and unit, and an optional note. Each step has an instruction and an optional group.
+
+        Return only JSON.
         """;
 
     public const string OcrScanningPrompt = """

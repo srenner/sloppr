@@ -15,7 +15,9 @@ public class AiModel : BaseModel
     public int? ContextWindow { get; set; }
 
     /// <summary>
-    /// Simple Json string. SQLite cannot handle JsonDocument natively.
+    /// JSON array of sloppr capability names, for example
+    /// ["RecipeGeneration","OcrScanning"]. Null means the default text capabilities
+    /// (all except OcrScanning); an empty array means no supported capability.
     /// </summary>
     public string? Capabilities { get; set; }
 }

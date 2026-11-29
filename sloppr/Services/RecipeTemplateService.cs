@@ -13,44 +13,9 @@ public class RecipeTemplateService : IRecipeTemplateService
 
     private static readonly FluidParser Parser = new();
 
-    // Templates are user-authored, so apply the execution limits recommended for
-    // untrusted input. The options object is immutable and safe to share.
-    private static readonly TemplateOptions TemplateOptions = new TemplateOptionsBuilder()
-        .WithMaxRecursion(20)
-        .WithMaxSteps(10_000)
-        .WithMaxOutputSize(1_000_000)
-        .WithMaxCollectionSize(10_000)
-        .Build();
-
     private readonly ApplicationDbContext _db;
 
     public RecipeTemplateService(ApplicationDbContext db) => _db = db;
-
-    public async Task<string> RenderAsync(RecipeDTO recipe, string? templateName = null)
-    {
-        RecipeTemplate? template;
-
-        if (!string.IsNullOrWhiteSpace(templateName))
-        {
-            template = await GetByNameAsync(templateName.Trim());
-            if (template == null)
-            {
-                throw new RecipeTemplateNotFoundException(
-                    $"Recipe template '{templateName}' was not found.");
-            }
-        }
-        else
-        {
-            template = await ResolveAsync(recipe);
-            if (template == null)
-            {
-                throw new RecipeTemplateNotFoundException(
-                    "No recipe template is configured. Create or import one first.");
-            }
-        }
-
-        return Render(template.Content, recipe);
-    }
 
     public async Task<IReadOnlyList<RecipeTemplate>> GetAllAsync()
     {
@@ -111,70 +76,24 @@ public class RecipeTemplateService : IRecipeTemplateService
         return true;
     }
 
-    /// <summary>
-    /// Inserts the seeded starter template once per database. Deliberately does not
-    /// run when templates already exist or after the one-time seed has happened, so a
-    /// user who deletes every template does not get it resurrected on restart.
-    /// </summary>
+    /// <summary>Seeds the starter template when no templates exist.</summary>
     public async Task SeedDefaultAsync()
     {
-        var settings = await _db.ApplicationSettings.SingleAsync();
-        if (settings.HasSeededRecipeTemplates)
+        if (await _db.RecipeTemplates.AnyAsync())
         {
             return;
         }
 
-        if (!await _db.RecipeTemplates.AnyAsync(t => t.Name == DefaultTemplateName))
+        _db.RecipeTemplates.Add(new RecipeTemplate
         {
-            _db.RecipeTemplates.Add(new RecipeTemplate
-            {
-                Name = DefaultTemplateName,
-                Content = DefaultContent.RecipeTemplate,
-            });
-        }
+            Name = DefaultTemplateName,
+            Content = DefaultContent.RecipeTemplate,
+        });
 
-        if (string.IsNullOrWhiteSpace(settings.DefaultRecipeTemplateName))
-        {
-            settings.DefaultRecipeTemplateName = DefaultTemplateName;
-        }
-
-        settings.HasSeededRecipeTemplates = true;
         await _db.SaveChangesAsync();
     }
 
     public string GetStarterContent() => DefaultContent.RecipeTemplate;
-
-    private async Task<RecipeTemplate?> ResolveAsync(RecipeDTO recipe)
-    {
-        if (!string.IsNullOrWhiteSpace(recipe.TemplateName))
-        {
-            var overrideTemplate = await GetByNameAsync(recipe.TemplateName);
-            if (overrideTemplate != null)
-            {
-                return overrideTemplate;
-            }
-        }
-
-        var settings = await _db.ApplicationSettings.SingleAsync();
-        if (!string.IsNullOrWhiteSpace(settings.DefaultRecipeTemplateName))
-        {
-            var defaultTemplate = await GetByNameAsync(settings.DefaultRecipeTemplateName);
-            if (defaultTemplate != null)
-            {
-                return defaultTemplate;
-            }
-        }
-
-        return await GetByNameAsync(DefaultTemplateName);
-    }
-
-    private static string Render(string template, RecipeDTO recipe)
-    {
-        var parsed = ParseOrThrow(template);
-        var model = BuildModel(recipe);
-
-        return parsed.Render(new TemplateContext(model, TemplateOptions)).Trim();
-    }
 
     private static IFluidTemplate ParseOrThrow(string template)
     {
@@ -185,35 +104,6 @@ public class RecipeTemplateService : IRecipeTemplateService
         }
 
         return parsed;
-    }
-
-    private static object BuildModel(RecipeDTO recipe)
-    {
-        return new
-        {
-            name = recipe.Content.Name,
-            description = recipe.Content.Description,
-            serving_count = recipe.Content.ServingCount,
-            prep_time_minutes = recipe.Content.PrepTimeMinutes,
-            cook_time_minutes = recipe.Content.CookTimeMinutes,
-            difficulty = recipe.Content.Difficulty,
-            notes = recipe.Content.Notes,
-            ingredients = (recipe.Content.Ingredients ?? []).Select(i => new
-            {
-                quantity = i.Quantity,
-                unit = i.Unit,
-                name = i.Name,
-                group = i.Group,
-                note = i.Note,
-            }),
-            steps = (recipe.Content.Steps ?? [])
-                .Where(s => !string.IsNullOrWhiteSpace(s.Instruction))
-                .Select(s => new
-                {
-                    instruction = s.Instruction,
-                    group = s.Group,
-                }),
-        };
     }
 
     private static string NormalizeName(string name)

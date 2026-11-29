@@ -263,7 +263,8 @@ Content-Type: application/json
 
 ###
 
-// Recipes endpoints
+// Recipes endpoints. Recipes are markdown files in the configured folder; the
+// database is an index that is reconciled from the files.
 GET {{sloppr_HostAddress}}/api/Recipes/
 Accept: application/json
 
@@ -275,24 +276,23 @@ Accept: application/json
 
 ###
 
+// Returns the stored document: frontmatter metadata plus the markdown body.
 GET {{sloppr_HostAddress}}/api/Recipes/{id}
 Accept: application/json
 
 ###
 
-// Omit ?template to use the recipe override, then the global default, then "default".
-// An explicitly requested template that does not exist returns 404.
-GET {{sloppr_HostAddress}}/api/Recipes/{id}/markdown?template=default
+// Returns the raw markdown body for the stored recipe.
+GET {{sloppr_HostAddress}}/api/Recipes/{id}/markdown
 Accept: text/markdown
 
 ###
 
-// Preview-only markdown for an unsaved recipe (same body as POST /api/Recipes).
+// Preview-only markdown for an unsaved recipe. Nothing is persisted.
 POST {{sloppr_HostAddress}}/api/Recipes/markdown
 Content-Type: application/json
 
 {
-  "templateName": null,
   "content": {
     "name": "string",
     "description": "string",
@@ -383,13 +383,13 @@ DELETE {{sloppr_HostAddress}}/api/RecipeTemplates/{name}
 ###
 
 // sourceType defaults by mealIdeaId; send "Import" to save an image-import preview.
+// Writes a new markdown file and returns its stored document.
 POST {{sloppr_HostAddress}}/api/Recipes/
 Content-Type: application/json
 
 {
   "mealIdeaId": null,
   "sourceType": null,
-  "templateName": null,
   "content": {
     "name": "string",
     "description": "string",
@@ -418,41 +418,7 @@ Content-Type: application/json
 
 ###
 
-PUT {{sloppr_HostAddress}}/api/Recipes/{id}
-Content-Type: application/json
-
-{
-  "mealIdeaId": null,
-  "sourceType": null,
-  "templateName": null,
-  "content": {
-    "name": "string",
-    "description": "string",
-    "servingCount": 4,
-    "prepTimeMinutes": 10,
-    "cookTimeMinutes": 20,
-    "difficulty": 2,
-    "notes": "string",
-    "ingredients": [
-      {
-        "quantity": 1,
-        "unit": "cup",
-        "name": "rice",
-        "group": "Main",
-        "note": "string"
-      }
-    ],
-    "steps": [
-      {
-        "instruction": "Cook the rice.",
-        "group": "Main"
-      }
-    ]
-  }
-}
-
-###
-
+// Moves the recipe file to .trash and removes the index row.
 DELETE {{sloppr_HostAddress}}/api/Recipes/{id}
 
 ###

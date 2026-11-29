@@ -32,6 +32,11 @@ SQLite lives at `/data/sloppr.db`; keep the volume to persist data. Migrations
 run at startup, so upgrade by rebuilding and recreating the container. Add your
 Ollama endpoint in Settings.
 
+Recipes are markdown files in `/data/recipes`. Edit them directly to update a
+recipe; the app indexes the folder and picks up changes on the next request.
+Delete a recipe from the app and its file moves to `/data/recipes/.trash`. Set
+`RecipeStorage__Folder` to use a different folder.
+
 Podman: Docker and Podman keep separate image stores, so build with Podman:
 `podman build -t localhost/sloppr .`, then run `localhost/sloppr`. Add `:Z` to
 bind mounts on SELinux hosts (`podman machine init && podman machine start` on

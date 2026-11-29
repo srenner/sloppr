@@ -4,7 +4,6 @@
  * sloppr | v1
  * OpenAPI spec version: 1.0.0
  */
-import type { RecipeContent } from './recipeContent';
 
 export interface CookbookEntryDTO {
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
@@ -18,7 +17,20 @@ export interface CookbookEntryDTO {
   sourceRecipeId?: number | string | null;
   /** @pattern ^-?(?:0|[1-9]\d*)$ */
   currentVersionNumber?: number | string;
-  content: RecipeContent;
+  name: string;
+  description: string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  servingCount?: number | string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  prepTimeMinutes?: number | string;
+  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  cookTimeMinutes?: number | string;
+  /**
+   * @nullable
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
+  difficulty?: number | string | null;
+  markdown: string;
   dateCreated?: string;
   dateUpdated?: string;
 }

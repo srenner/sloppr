@@ -39,6 +39,7 @@ export * from './postApiRecipeTemplatesImportBodyHeaders';
 export * from './postApiRecipeTemplatesImportParams';
 export * from './problemDetails';
 export * from './recipeContent';
+export * from './recipeDocumentDTO';
 export * from './recipeDTO';
 export * from './recipeImageImportRequest';
 export * from './recipeIngredientContent';
