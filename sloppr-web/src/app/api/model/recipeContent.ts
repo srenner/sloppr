@@ -8,21 +8,38 @@ import type { RecipeIngredientContent } from './recipeIngredientContent';
 import type { RecipeStepContent } from './recipeStepContent';
 
 export interface RecipeContent {
+  /** Recipe title only, for example "Baked Fried Chicken Drumsticks". */
   name?: string;
+  /** One or two specific sentences (15-40 words) naming the main ingredients, technique, and what makes the dish distinctive. No generic praise. */
   description?: string;
-  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  /**
+   * Number of servings, between 1 and 100.
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
   servingCount?: number | string;
-  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  /**
+   * Preparation time in minutes, between 0 and 1440.
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
   prepTimeMinutes?: number | string;
-  /** @pattern ^-?(?:0|[1-9]\d*)$ */
+  /**
+   * Cooking time in minutes, between 0 and 1440.
+   * @pattern ^-?(?:0|[1-9]\d*)$
+   */
   cookTimeMinutes?: number | string;
   /**
+   * Optional difficulty from 1 (easy) to 3 (hard).
    * @nullable
    * @pattern ^-?(?:0|[1-9]\d*)$
    */
   difficulty?: number | string | null;
-  /** @nullable */
+  /**
+   * Optional notes. Leave empty; generated recipes do not include notes.
+   * @nullable
+   */
   notes?: string | null;
+  /** One entry per ingredient line, in order of use. Never split one line across multiple entries. */
   ingredients?: RecipeIngredientContent[];
+  /** Cooking steps in order. Must contain at least one step. */
   steps?: RecipeStepContent[];
 }

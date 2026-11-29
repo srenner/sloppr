@@ -4,8 +4,8 @@
  * sloppr | v1
  * OpenAPI spec version: 1.0.0
  */
-import { HttpClient, HttpHeaders } from '@angular/common/http';
-import type { HttpContext, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpResponse as AngularHttpResponse } from '@angular/common/http';
+import type { HttpContext, HttpEvent, HttpParams } from '@angular/common/http';
 
 import { Injectable, inject } from '@angular/core';
 
@@ -177,6 +177,41 @@ export class AiInferenceService {
       ...options,
       responseType: 'json',
       headers,
+    });
+  }
+  postApiAiInferenceRecipesMealIdeaIdStream<TData = unknown>(
+    mealIdeaId: number,
+    options?: HttpClientBodyOptions,
+  ): Observable<TData>;
+  postApiAiInferenceRecipesMealIdeaIdStream<TData = unknown>(
+    mealIdeaId: number,
+    options?: HttpClientEventOptions,
+  ): Observable<HttpEvent<TData>>;
+  postApiAiInferenceRecipesMealIdeaIdStream<TData = unknown>(
+    mealIdeaId: number,
+    options?: HttpClientResponseOptions,
+  ): Observable<AngularHttpResponse<TData>>;
+  postApiAiInferenceRecipesMealIdeaIdStream<TData = unknown>(
+    mealIdeaId: number,
+    options?: HttpClientObserveOptions,
+  ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
+    if (options?.observe === 'events') {
+      return this.http.post<TData>(`/api/AiInference/recipes/${mealIdeaId}/stream`, undefined, {
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'events',
+      });
+    }
+
+    if (options?.observe === 'response') {
+      return this.http.post<TData>(`/api/AiInference/recipes/${mealIdeaId}/stream`, undefined, {
+        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+        observe: 'response',
+      });
+    }
+
+    return this.http.post<TData>(`/api/AiInference/recipes/${mealIdeaId}/stream`, undefined, {
+      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
+      observe: 'body',
     });
   }
   postApiAiInferenceRecipesFromImage(

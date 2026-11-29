@@ -200,7 +200,46 @@
               </p>
             }
           </article>
-        } @else {
+        } @else if (hasStreamedRecipe()) {
+          <article
+            class="rounded-2xl border border-border-strong bg-surface p-6 shadow-sm"
+            aria-live="polite"
+          >
+            <p class="text-sm font-medium tracking-wide text-fg-subtle uppercase">
+              {{ streamError() ? 'Recipe stopped early' : 'Writing the recipe…' }}
+            </p>
+
+            @if (streamedRecipe()?.name; as name) {
+              <h2 class="mt-2 text-2xl font-semibold text-fg">{{ name }}</h2>
+            }
+
+            @if (streamedRecipe()?.description; as description) {
+              <p class="mt-2 text-sm text-fg-muted">{{ description }}</p>
+            }
+
+            @if (streamedRecipe()?.ingredients?.length) {
+              <h3 class="mt-6 text-sm font-semibold tracking-wide text-fg-subtle uppercase">
+                Ingredients
+              </h3>
+              <ul class="mt-2 space-y-1 text-sm text-fg-muted">
+                @for (ingredient of streamedRecipe()?.ingredients ?? []; track $index) {
+                  <li>{{ ingredient.label }}</li>
+                }
+              </ul>
+            }
+
+            @if (streamedRecipe()?.steps?.length) {
+              <h3 class="mt-6 text-sm font-semibold tracking-wide text-fg-subtle uppercase">
+                Steps
+              </h3>
+              <ol class="mt-2 list-decimal space-y-1 pl-5 text-sm text-fg-muted">
+                @for (step of streamedRecipe()?.steps ?? []; track $index) {
+                  <li>{{ step.instruction }}</li>
+                }
+              </ol>
+            }
+          </article>
+        } @else if (!streamError()) {
           <div class="text-center" aria-live="polite">
             @if (recipeTitle(); as title) {
               <h2 class="text-2xl font-semibold text-fg">{{ title }}</h2>
@@ -208,6 +247,24 @@
             <p class="mt-2 text-sm text-fg-subtle">
               {{ importMode() ? 'Assembling the recipe…' : 'Writing the recipe…' }}
             </p>
+          </div>
+        }
+
+        @if (streamError(); as message) {
+          <div
+            role="alert"
+            class="mt-4 rounded-lg border border-danger-border bg-danger-surface px-4 py-3 text-sm text-danger"
+          >
+            <p>{{ message }}</p>
+            <button
+              type="button"
+              data-testid="retry-recipe"
+              class="mt-3 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-40"
+              [disabled]="loading() || saving()"
+              (click)="retryRecipeStream()"
+            >
+              Try again
+            </button>
           </div>
         }
       </div>

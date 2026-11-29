@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { vi } from 'vitest';
 import type { MealIdeaDTO, RecipeDTO } from '../../api/model';
 import { Home } from './home';
 
@@ -11,6 +12,51 @@ function mealIdea(id: number, name: string): MealIdeaDTO {
     name,
     keyIngredients: [{ id, name: 'rice' }],
   };
+}
+
+/**
+ * Controls a mocked recipe SSE response. Call delta()/done() to drive the component
+ * through the same frames the API sends.
+ */
+class RecipeStream {
+  private readonly encoder = new TextEncoder();
+  private controller!: ReadableStreamDefaultController<Uint8Array>;
+
+  constructor() {
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        this.controller = controller;
+      },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      body,
+    } as unknown as Response);
+  }
+
+  delta(text: string): void {
+    this.controller.enqueue(this.encoder.encode(frame('delta', JSON.stringify(text))));
+  }
+
+  done(value: RecipeDTO): void {
+    this.controller.enqueue(this.encoder.encode(frame('done', JSON.stringify(value))));
+    this.controller.close();
+  }
+
+  error(message = 'The recipe model is unavailable.'): void {
+    this.controller.enqueue(this.encoder.encode(frame('error', JSON.stringify(message))));
+    this.controller.close();
+  }
+
+  close(): void {
+    this.controller.close();
+  }
+}
+
+function frame(event: string, data: string): string {
+  return `event: ${event}\ndata: ${data}\n\n`;
 }
 
 function recipe(mealIdeaId: number): RecipeDTO {
@@ -48,6 +94,7 @@ describe('Home', () => {
 
   afterEach(() => {
     http.verify();
+    vi.restoreAllMocks();
   });
 
   function setPrompt(value: string): void {
@@ -73,17 +120,25 @@ describe('Home', () => {
     fixture.detectChanges();
   }
 
-  function openFirstIdea(): RecipeDTO {
+  async function settle(): Promise<void> {
+    for (let pass = 0; pass < 4; pass++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+    }
+  }
+
+  async function openFirstIdea(): Promise<RecipeDTO> {
+    const stream = new RecipeStream();
     const card = fixture.nativeElement.querySelector(
       '[data-testid="idea-card"]',
     ) as HTMLButtonElement;
     card.click();
-
-    const request = http.expectOne('/api/AiInference/recipes/1');
-    expect(request.request.method).toBe('POST');
-    const preview = recipe(1);
-    request.flush(preview);
     fixture.detectChanges();
+
+    const preview = recipe(1);
+    stream.delta(JSON.stringify(preview.content));
+    stream.done(preview);
+    await settle();
 
     const markdown = http.expectOne('/api/Recipes/markdown');
     expect(markdown.request.method).toBe('POST');
@@ -194,9 +249,9 @@ describe('Home', () => {
     expect(fixture.nativeElement.querySelector('textarea')).toBeTruthy();
   });
 
-  it('previews a recipe when an idea is clicked', () => {
+  it('previews a recipe when an idea is clicked', async () => {
     generateIdeas();
-    openFirstIdea();
+    await openFirstIdea();
 
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Chicken Rice Bowl');
@@ -204,8 +259,9 @@ describe('Home', () => {
     expect(text).toContain('Save and cook tonight');
   });
 
-  it('shows the idea name while the recipe is generating', () => {
+  it('shows the idea name while the recipe is generating', async () => {
     generateIdeas();
+    const stream = new RecipeStream();
 
     const card = fixture.nativeElement.querySelector(
       '[data-testid="idea-card"]',
@@ -213,27 +269,149 @@ describe('Home', () => {
     card.click();
     fixture.detectChanges();
 
-    const request = http.expectOne('/api/AiInference/recipes/1');
-    expect(request.request.method).toBe('POST');
-
-    const text = fixture.nativeElement.textContent as string;
+    let text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Idea One');
     expect(text).toContain('Writing the recipe…');
 
-    request.flush(recipe(1));
+    const preview = recipe(1);
+    stream.delta(JSON.stringify(preview.content).slice(0, 30));
+    await settle();
+
+    text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Chicken Rice Bowl');
+
+    stream.done(preview);
+    await settle();
+
+    http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
     fixture.detectChanges();
 
-    const generated = fixture.nativeElement.textContent as string;
-    expect(generated).toContain('Chicken Rice Bowl');
-    expect(generated).toContain('Writing the recipe…');
+    text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Chicken Rice Bowl');
+    expect(text).toContain('Save and cook tonight');
+  });
 
+  it('renders the recipe as it streams', async () => {
+    generateIdeas();
+    const stream = new RecipeStream();
+
+    const card = fixture.nativeElement.querySelector(
+      '[data-testid="idea-card"]',
+    ) as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    stream.delta('{"name":"Chicken \\"Rice\\" Bowl","ingredients":[{"quantity":1,"unit":"cup","na');
+    await settle();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('Chicken "Rice" Bowl');
+    expect(text).toContain('1 cup na');
+    expect(text).not.toContain('Save and cook tonight');
+
+    stream.done(recipe(1));
+    await settle();
     http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
     fixture.detectChanges();
   });
 
-  it('saves and marks the recipe for tonight', () => {
+  it('keeps the partial recipe and offers a retry when streaming fails', async () => {
     generateIdeas();
-    openFirstIdea();
+    const stream = new RecipeStream();
+
+    const card = fixture.nativeElement.querySelector(
+      '[data-testid="idea-card"]',
+    ) as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    stream.delta('{"name":"Chicken Rice Bowl","steps":[{"instruction":"Cook the rice."}]}');
+    await settle();
+    stream.error('The recipe model is unavailable.');
+    await settle();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain('The recipe model is unavailable.');
+    expect(fixture.nativeElement.textContent).toContain('Chicken Rice Bowl');
+    expect(fixture.nativeElement.querySelector('[data-testid="retry-recipe"]')).toBeTruthy();
+  });
+
+  it('does not render blank steps while the recipe streams', async () => {
+    generateIdeas();
+    const stream = new RecipeStream();
+
+    const card = fixture.nativeElement.querySelector(
+      '[data-testid="idea-card"]',
+    ) as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    stream.delta(
+      '{"name":"Chicken Rice Bowl","steps":[{"group":"Preparation"},{"instruction":"Co',
+    );
+    await settle();
+
+    const steps = fixture.nativeElement.querySelectorAll('ol li') as NodeListOf<HTMLElement>;
+    expect(steps.length).toBe(1);
+    expect(steps[0].textContent).toContain('Co');
+
+    stream.done(recipe(1));
+    await settle();
+    http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
+    fixture.detectChanges();
+  });
+
+  it('reports a dropped stream and keeps what arrived', async () => {
+    generateIdeas();
+    const stream = new RecipeStream();
+
+    const card = fixture.nativeElement.querySelector(
+      '[data-testid="idea-card"]',
+    ) as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    stream.delta('{"name":"Chicken Rice Bowl"}');
+    await settle();
+    stream.close();
+    await settle();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain("Couldn't finish that recipe");
+    expect(fixture.nativeElement.textContent).toContain('Chicken Rice Bowl');
+  });
+
+  it('restarts the stream when the user retries', async () => {
+    generateIdeas();
+    const stream = new RecipeStream();
+
+    const card = fixture.nativeElement.querySelector(
+      '[data-testid="idea-card"]',
+    ) as HTMLButtonElement;
+    card.click();
+    fixture.detectChanges();
+
+    stream.error();
+    await settle();
+
+    const retry = new RecipeStream();
+    click('retry-recipe');
+    await settle();
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(2);
+
+    retry.delta('{"name":"Second Try"}');
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('Second Try');
+
+    retry.done(recipe(1));
+    await settle();
+    http.expectOne('/api/Recipes/markdown').flush('# Chicken Rice Bowl');
+    fixture.detectChanges();
+  });
+
+  it('saves and marks the recipe for tonight', async () => {
+    generateIdeas();
+    await openFirstIdea();
     click('save-cook');
 
     const save = http.expectOne('/api/Recipes');
@@ -255,9 +433,29 @@ describe('Home', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="start-over"]')).toBeTruthy();
   });
 
-  it('saves for later and continues with the remaining ideas', () => {
+  it('shows the server validation message when a save is rejected', async () => {
     generateIdeas();
-    openFirstIdea();
+    await openFirstIdea();
+    click('save-cook');
+
+    http.expectOne('/api/Recipes').flush(
+      {
+        title: 'One or more validation errors occurred.',
+        errors: { content: ['Difficulty must be between 1 and 3.'] },
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+    fixture.detectChanges();
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain(
+      "Couldn't save the recipe: Difficulty must be between 1 and 3.",
+    );
+  });
+
+  it('saves for later and continues with the remaining ideas', async () => {
+    generateIdeas();
+    await openFirstIdea();
     click('save-later');
 
     http.expectOne('/api/Recipes').flush({ ...recipe(1), id: 9 });
@@ -268,9 +466,9 @@ describe('Home', () => {
     expect(text).toContain('Saved for later');
   });
 
-  it('rejects a recipe without saving it', () => {
+  it('rejects a recipe without saving it', async () => {
     generateIdeas();
-    openFirstIdea();
+    await openFirstIdea();
     click('reject-recipe');
 
     const approval = http.expectOne('/api/MealIdeas/1/approval');

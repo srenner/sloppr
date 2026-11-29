@@ -1,5 +1,13 @@
 import type { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
 import { AiInferenceService } from '../../api/ai-inference/ai-inference.service';
@@ -9,6 +17,8 @@ import { RecipeSourceType } from '../../api/model';
 import { RecipesService } from '../../api/recipes/recipes.service';
 import { MarkdownView } from '../../components/markdown-view/markdown-view';
 import type { MealIdeaDTO, RecipeDTO, RecipeRequest } from '../../api/model';
+import { PartialRecipeReader } from './partial-recipe-reader';
+import type { PartialRecipe } from './partial-recipe-reader';
 
 type Phase = 'input' | 'ideas' | 'recipe' | 'imported' | 'done';
 
@@ -25,6 +35,7 @@ export class Home {
   private readonly cookbooks = inject(CookbooksService);
   private readonly mealIdeas = inject(MealIdeasService);
   private readonly recipes = inject(RecipesService);
+  private readonly destroyRef = inject(DestroyRef);
 
   private readonly promptInput = viewChild<ElementRef<HTMLTextAreaElement>>('promptInput');
 
@@ -35,6 +46,8 @@ export class Home {
   protected readonly activeIdea = signal<MealIdeaDTO | null>(null);
   protected readonly recipe = signal<RecipeDTO | null>(null);
   protected readonly recipeMarkdown = signal<string | null>(null);
+  protected readonly streamedRecipe = signal<PartialRecipe | null>(null);
+  protected readonly streamError = signal<string | null>(null);
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
   protected readonly importing = signal(false);
@@ -57,6 +70,23 @@ export class Home {
   protected readonly recipeTitle = computed(
     () => this.recipe()?.content?.name?.trim() || this.activeIdea()?.name?.trim() || null,
   );
+
+  protected readonly hasStreamedRecipe = computed(() => {
+    const draft = this.streamedRecipe();
+    return (
+      !!draft &&
+      (!!draft.name ||
+        !!draft.description ||
+        draft.ingredients.length > 0 ||
+        draft.steps.length > 0)
+    );
+  });
+
+  private recipeStream: AbortController | null = null;
+
+  constructor() {
+    this.destroyRef.onDestroy(() => this.cancelRecipeStream());
+  }
 
   protected onInput(event: Event): void {
     this.prompt.set((event.target as HTMLTextAreaElement).value);
@@ -157,6 +187,8 @@ export class Home {
         this.savedIdeaIds.set(new Set());
         this.activeIdea.set(null);
         this.recipe.set(null);
+        this.recipeMarkdown.set(null);
+        this.streamedRecipe.set(null);
         this.phase.set('ideas');
       },
       error: () => {
@@ -179,20 +211,10 @@ export class Home {
     this.activeIdea.set(idea);
     this.recipe.set(null);
     this.recipeMarkdown.set(null);
+    this.streamedRecipe.set(null);
     this.phase.set('recipe');
 
-    this.aiInference.postApiAiInferenceRecipesMealIdeaId(Number(id), 'application/json').subscribe({
-      next: (recipe) => {
-        this.recipe.set(recipe);
-        this.loadRecipeMarkdown(recipe);
-      },
-      error: () => {
-        this.loading.set(false);
-        this.activeIdea.set(null);
-        this.phase.set('ideas');
-        this.error.set("Couldn't generate a recipe for that idea. Try again or pick another.");
-      },
-    });
+    void this.streamRecipe(Number(id));
   }
 
   protected backToIdeas(): void {
@@ -200,10 +222,12 @@ export class Home {
       return;
     }
 
+    this.cancelRecipeStream();
     this.error.set(null);
     this.activeIdea.set(null);
     this.recipe.set(null);
     this.recipeMarkdown.set(null);
+    this.streamedRecipe.set(null);
     this.phase.set('ideas');
   }
 
@@ -261,9 +285,11 @@ export class Home {
     }
 
     this.resetImportState();
+    this.cancelRecipeStream();
     this.activeIdea.set(null);
     this.recipe.set(null);
     this.recipeMarkdown.set(null);
+    this.streamedRecipe.set(null);
     this.phase.set('input');
     this.error.set(null);
     this.focusPrompt();
@@ -328,6 +354,7 @@ export class Home {
       next: (markdown) => {
         this.loading.set(false);
         this.importing.set(false);
+        this.streamedRecipe.set(null);
         this.recipeMarkdown.set(markdown);
       },
       error: () => {
@@ -336,6 +363,7 @@ export class Home {
         this.activeIdea.set(null);
         this.recipe.set(null);
         this.recipeMarkdown.set(null);
+        this.streamedRecipe.set(null);
 
         if (this.importMode()) {
           this.resetImportState();
@@ -348,6 +376,163 @@ export class Home {
         this.error.set("Couldn't format that recipe. Try again or pick another.");
       },
     });
+  }
+
+  private async streamRecipe(mealIdeaId: number): Promise<void> {
+    this.cancelRecipeStream();
+    const controller = new AbortController();
+    this.recipeStream = controller;
+    const partial = new PartialRecipeReader();
+    let settled = false;
+
+    try {
+      const response = await fetch(`/api/AiInference/recipes/${mealIdeaId}/stream`, {
+        method: 'POST',
+        headers: { Accept: 'text/event-stream' },
+        signal: controller.signal,
+      });
+
+      if (!response.ok || !response.body) {
+        this.failRecipeStream();
+        return;
+      }
+
+      const body = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      for (;;) {
+        const { done, value } = await body.read();
+        if (done || !value) {
+          break;
+        }
+
+        buffer += decoder.decode(value, { stream: true });
+        const consumed = this.consumeSse(buffer, partial);
+        buffer = consumed.buffer;
+        settled = settled || consumed.settled;
+      }
+
+      buffer += decoder.decode();
+      const consumed = this.consumeSse(buffer, partial);
+      settled = settled || consumed.settled;
+
+      // The server always ends with `done` on success and `error` on failure;
+      // anything else means the connection dropped before the recipe finished.
+      if (!settled) {
+        this.failRecipeStream();
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return;
+      }
+
+      this.failRecipeStream();
+    } finally {
+      if (this.recipeStream === controller) {
+        this.recipeStream = null;
+      }
+    }
+  }
+
+  private consumeSse(
+    buffer: string,
+    partial: PartialRecipeReader,
+  ): { buffer: string; settled: boolean } {
+    let settled = false;
+    let boundary = buffer.indexOf('\n\n');
+
+    while (boundary >= 0) {
+      const frame = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      settled = this.handleSseFrame(frame, partial) || settled;
+      boundary = buffer.indexOf('\n\n');
+    }
+
+    return { buffer, settled };
+  }
+
+  private handleSseFrame(frame: string, partial: PartialRecipeReader): boolean {
+    let event = 'message';
+    const data: string[] = [];
+
+    for (const line of frame.split('\n')) {
+      if (line.startsWith('event:')) {
+        event = line.slice('event:'.length).trim();
+      } else if (line.startsWith('data:')) {
+        data.push(line.slice('data:'.length).replace(/^ /, ''));
+      }
+    }
+
+    if (data.length === 0) {
+      return false;
+    }
+
+    const payload = data.join('\n');
+
+    if (event === 'delta') {
+      try {
+        const delta = JSON.parse(payload) as string;
+        this.streamedRecipe.set(partial.push(delta));
+      } catch {
+        // Ignore a malformed fragment; the next frame may complete the JSON.
+      }
+      return false;
+    }
+
+    if (event === 'done') {
+      try {
+        const recipe = JSON.parse(payload) as RecipeDTO;
+        this.recipe.set(recipe);
+        this.loadRecipeMarkdown(recipe);
+      } catch {
+        this.failRecipeStream();
+      }
+      return true;
+    }
+
+    if (event === 'error') {
+      this.failRecipeStream(this.readErrorMessage(payload));
+      return true;
+    }
+
+    return false;
+  }
+
+  private readErrorMessage(payload: string): string | undefined {
+    try {
+      const message = JSON.parse(payload) as unknown;
+      return typeof message === 'string' && message.trim() ? message : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  protected retryRecipeStream(): void {
+    const idea = this.activeIdea();
+    const id = idea ? this.ideaKey(idea) : null;
+    if (!id || this.loading() || this.saving()) {
+      return;
+    }
+
+    this.recipe.set(null);
+    this.recipeMarkdown.set(null);
+    this.streamedRecipe.set(null);
+    this.loading.set(true);
+    void this.streamRecipe(Number(id));
+  }
+
+  private failRecipeStream(message?: string): void {
+    this.loading.set(false);
+    this.streamError.set(
+      message ?? "Couldn't finish that recipe. Try again, or go back and pick another idea.",
+    );
+  }
+
+  private cancelRecipeStream(): void {
+    this.recipeStream?.abort();
+    this.recipeStream = null;
+    this.streamError.set(null);
   }
 
   private persistRecipe(cookTonight: boolean): void {
@@ -389,9 +574,12 @@ export class Home {
 
     this.recipes.postApiRecipes(this.toRequest(recipe, id), 'application/json').subscribe({
       next: onPersisted,
-      error: () => {
+      error: (error: HttpErrorResponse) => {
         this.saving.set(false);
-        this.error.set("Couldn't save the recipe. Try again.");
+        const message = this.validationErrorMessage(error);
+        this.error.set(
+          message ? `Couldn't save the recipe: ${message}` : "Couldn't save the recipe. Try again.",
+        );
       },
     });
   }
@@ -436,6 +624,7 @@ export class Home {
     this.activeIdea.set(null);
     this.recipe.set(null);
     this.recipeMarkdown.set(null);
+    this.streamedRecipe.set(null);
     this.importedRecipeId.set(null);
     this.cookbookAddError.set(false);
 
@@ -525,15 +714,19 @@ export class Home {
   }
 
   private saveImportErrorMessage(error: HttpErrorResponse): string {
-    if (error.status === 400) {
-      const errors = (error.error as { errors?: Record<string, string[]> } | null)?.errors;
-      const first = errors ? Object.values(errors).flat()[0] : null;
-      if (first) {
-        return `Couldn't save the imported recipe: ${first}`;
-      }
+    const message = this.validationErrorMessage(error);
+    return message
+      ? `Couldn't save the imported recipe: ${message}`
+      : "Couldn't save the imported recipe. Try again.";
+  }
+
+  private validationErrorMessage(error: HttpErrorResponse): string | null {
+    if (error.status !== 400) {
+      return null;
     }
 
-    return "Couldn't save the imported recipe. Try again.";
+    const errors = (error.error as { errors?: Record<string, string[]> } | null)?.errors;
+    return errors ? (Object.values(errors).flat()[0] ?? null) : null;
   }
 
   private importErrorMessage(error: HttpErrorResponse): string {
@@ -629,9 +822,11 @@ export class Home {
   }
 
   private returnToIdeas(): void {
+    this.cancelRecipeStream();
     this.activeIdea.set(null);
     this.recipe.set(null);
     this.recipeMarkdown.set(null);
+    this.streamedRecipe.set(null);
 
     if (this.ideas().length > 0) {
       this.phase.set('ideas');
@@ -644,10 +839,12 @@ export class Home {
   }
 
   private resetToInput(): void {
+    this.cancelRecipeStream();
     this.phase.set('input');
     this.activeIdea.set(null);
     this.recipe.set(null);
     this.recipeMarkdown.set(null);
+    this.streamedRecipe.set(null);
     this.ideas.set([]);
     this.savedIdeaIds.set(new Set());
     this.resetImportState();
