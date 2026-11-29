@@ -5,6 +5,7 @@ ASP.NET Core API (.NET 10, EF Core + SQLite, Microsoft.Extensions.AI/Ollama). En
 Commands are human-run; suggest them: `dotnet build`, `dotnet run --launch-profile https` (https://localhost:7187, also http://localhost:5220), `dotnet ef database update`.
 
 - Fresh clone: the SQLite DB is gitignored and not auto-migrated; human runs `dotnet ef database update` before `dotnet run`. `dotnet ef migrations add <Name>` is human-only.
+- Recipes are markdown files under `RecipeStorage:Folder` (default `recipes/`, Docker `/data/recipes`). Files are the source of truth; the `Recipes` table is a rebuildable index. Delete moves files to `.trash`. Edit files directly.
 - Routes are `api/[controller]`; OpenAPI/Scalar only in Development at `/openapi/v1.json` and `/scalar`.
 - Data access: services inject `ApplicationDbContext` (no repository layer). Reads: `_db.<Set>`; `GetFilteredAsync()` keeps global filters, `GetAllAsync()` uses `IgnoreQueryFilters()`; `AsNoTracking()` for lists. Writes: `Add`/`Update`/`Remove` + `SaveChangesAsync()`. Includes, projections, and raw SQL allowed.
 - DTOs live in `DTOs/` as `ModelNameDTO.cs`; don't modify models for DTO work; Mapperly source-gen mapping.

@@ -7,6 +7,13 @@ namespace sloppr.Services;
 
 public class ModelDiscoveryService : IModelDiscoveryService
 {
+    private static readonly AiCapabilityType[] TextCapabilities =
+    [
+        AiCapabilityType.IngredientExtraction,
+        AiCapabilityType.IdeaGeneration,
+        AiCapabilityType.RecipeGeneration
+    ];
+
     public List<AiModel> Parse(AiProvider provider, string response)
     {
 
@@ -48,4 +55,40 @@ public class ModelDiscoveryService : IModelDiscoveryService
     {
         throw new NotImplementedException();
     }
+
+    public string? ParseCapabilities(string response)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(response);
+            if (!document.RootElement.TryGetProperty("capabilities", out var capabilities)
+                || capabilities.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            var values = capabilities.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetString())
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .SelectMany(value => MapCapabilities(value!))
+                .Distinct()
+                .Select(capability => capability.ToString())
+                .ToList();
+
+            return JsonSerializer.Serialize(values);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static AiCapabilityType[] MapCapabilities(string capability) =>
+        capability.ToLowerInvariant() switch
+        {
+            "completion" => TextCapabilities,
+            "vision" => [AiCapabilityType.OcrScanning],
+            _ => []
+        };
 }

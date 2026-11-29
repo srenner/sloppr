@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using sloppr.DTOs;
-using sloppr.Enums;
 using sloppr.Mappers;
 using sloppr.Services;
 
@@ -15,9 +14,7 @@ namespace sloppr.Controllers
                                        IKeyIngredientService keyIngredientService,
                                        ICuisineService cuisineService,
                                        IMealIdeaService mealIdeaService,
-                                       MealIdeaMapper mealIdeaMapper,
-                                       RecipeMapper recipeMapper,
-                                       AiCapabilitySettingService capabilitySettings) : ControllerBase
+                                       MealIdeaMapper mealIdeaMapper) : ControllerBase
     {
         private const int MaxImageBytes = 10 * 1024 * 1024;
 
@@ -57,16 +54,14 @@ namespace sloppr.Controllers
                 return NotFound();
             }
 
-            var recipe = await chatService.GenerateRecipeAsync(mealIdea);
-            if (recipe == null)
+            var content = await chatService.GenerateRecipeAsync(mealIdea);
+            if (content == null)
             {
                 return StatusCode(StatusCodes.Status502BadGateway,
                     new[] { "The recipe model is unavailable or returned an invalid response." });
             }
 
-            recipe.MealIdeaId = mealIdea.Id;
-
-            return Ok(recipeMapper.ToDto(recipe));
+            return Ok(new RecipeDTO { Content = content });
         }
 
         /// <summary>
@@ -119,8 +114,8 @@ namespace sloppr.Controllers
                 return;
             }
 
-            var (recipe, parseError) = chatService.ParseRecipeContent(accumulated.ToString());
-            if (recipe == null)
+            var (content, parseError) = chatService.ParseRecipeContent(accumulated.ToString());
+            if (content == null)
             {
                 await WriteEventAsync(
                     "error",
@@ -130,11 +125,9 @@ namespace sloppr.Controllers
                 return;
             }
 
-            recipe.MealIdeaId = mealIdea.Id;
-
             await WriteEventAsync(
                 "done",
-                JsonSerializer.Serialize(recipeMapper.ToDto(recipe), StreamJsonOptions),
+                JsonSerializer.Serialize(new RecipeDTO { Content = content }, StreamJsonOptions),
                 cancellationToken);
         }
 
@@ -187,26 +180,14 @@ namespace sloppr.Controllers
                 return BadRequest("The image must be 10 MB or smaller.");
             }
 
-            if (capabilitySettings.Get(AiCapabilityType.OcrScanning).ModelId is null)
-            {
-                return BadRequest(
-                    "No Recipe Image Scanner model is configured. Choose one in Settings.");
-            }
-
-            if (capabilitySettings.Get(AiCapabilityType.RecipeGeneration).ModelId is null)
-            {
-                return BadRequest(
-                    "No Recipe Generation model is configured. Choose one in Settings.");
-            }
-
-            var recipe = await chatService.GenerateRecipeFromImageAsync(imageBytes, contentType);
-            if (recipe == null)
+            var content = await chatService.GenerateRecipeFromImageAsync(imageBytes, contentType);
+            if (content == null)
             {
                 return StatusCode(StatusCodes.Status502BadGateway,
                     new[] { "The recipe could not be read from that image. Try a clearer photo." });
             }
 
-            return Ok(recipeMapper.ToDto(recipe));
+            return Ok(new RecipeDTO { Content = content });
         }
     }
 }

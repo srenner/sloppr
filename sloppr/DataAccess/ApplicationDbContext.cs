@@ -5,7 +5,6 @@ namespace sloppr.DataAccess;
 
 public class ApplicationDbContext : DbContext
 {
-    public DbSet<ApplicationSetting> ApplicationSettings { get; set; }
     public DbSet<AiCapabilitySetting> AiCapabilitySettings { get; set; }
     public DbSet<KeyIngredient> KeyIngredients { get; set; }
     public DbSet<Cuisine> Cuisines { get; set; }
@@ -68,6 +67,12 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<RecipeTemplate>()
             .HasIndex(x => x.Name)
             .IsUnique();
+
+        modelBuilder.Entity<Recipe>()
+            .HasIndex(x => x.Path);
+
+        modelBuilder.Entity<Recipe>()
+            .HasIndex(x => x.Uid);
 
         modelBuilder.Entity<Cookbook>()
             .HasIndex(x => x.Name)
@@ -137,17 +142,6 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<Recipe>().HasQueryFilter(f => f.IsActive && !f.IsDeleted);
         modelBuilder.Entity<Cookbook>().HasQueryFilter(f => f.IsActive && !f.IsDeleted);
         modelBuilder.Entity<CookbookEntry>().HasQueryFilter(f => f.IsActive && !f.IsDeleted);
-
-        #endregion
-
-        #region Check constraints
-
-        modelBuilder.Entity<ApplicationSetting>(entity =>
-        {
-            entity.Property(e => e.Id).ValueGeneratedNever();
-            entity.ToTable(t => t.HasCheckConstraint("CK_Settings_SingleRow", "[Id] = 1"));
-            entity.HasData(new ApplicationSetting());
-        });
 
         #endregion
     }

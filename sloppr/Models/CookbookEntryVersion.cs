@@ -7,7 +7,9 @@ public class CookbookEntryVersion : BaseModel
     public CookbookEntry? CookbookEntry { get; set; }
 
     public int VersionNumber { get; set; }
-    public string ContentJson { get; set; } = string.Empty;
+
+    /// <summary>Rendered recipe body; the source of truth for display.</summary>
+    public string Markdown { get; set; } = string.Empty;
 
     public string Name { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;

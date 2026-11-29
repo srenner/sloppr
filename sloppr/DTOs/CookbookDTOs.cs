@@ -16,7 +16,13 @@ public class CookbookEntryDTO
     public int CookbookId { get; set; }
     public int? SourceRecipeId { get; set; }
     public int CurrentVersionNumber { get; set; }
-    public required RecipeContent Content { get; set; }
+    public required string Name { get; set; }
+    public required string Description { get; set; }
+    public int ServingCount { get; set; }
+    public int PrepTimeMinutes { get; set; }
+    public int CookTimeMinutes { get; set; }
+    public int? Difficulty { get; set; }
+    public required string Markdown { get; set; }
     public DateTime DateCreated { get; set; }
     public DateTime DateUpdated { get; set; }
 }

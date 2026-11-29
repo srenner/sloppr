@@ -2,21 +2,25 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Microsoft.Extensions.Options;
 using sloppr.AI;
 using sloppr.AI.DTOs;
 using sloppr.Content;
 using sloppr.DTOs;
 using sloppr.Enums;
-using sloppr.Mappers;
 using sloppr.Models;
-using sloppr.Settings;
 
 namespace sloppr.Services;
 
 public class ChatService
 {
-    private readonly ProviderTypeSettings _providerTypeSettings;
+    private static readonly string[] StepKeys =
+    [
+        "steps", "step", "instructions", "directions", "method", "procedure",
+        "recipeSteps", "cookingSteps"
+    ];
+
+    private static readonly string[] InstructionKeys = ["instruction", "step", "text", "description"];
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -26,35 +30,46 @@ public class ChatService
     private readonly IAiModelService _modelService;
     private readonly IChatClientFactory _factory;
     private readonly AiCapabilitySettingService _capabilitySettings;
-    private readonly RecipeMapper _recipeMapper;
 
-    public ChatService(IOptions<ProviderTypeSettings> options,
-                        IAiModelService modelService,
+    public ChatService(IAiModelService modelService,
                         IChatClientFactory factory,
-                        AiCapabilitySettingService capabilitySettings,
-                        RecipeMapper recipeMapper)
+                        AiCapabilitySettingService capabilitySettings)
     {
-        _providerTypeSettings = options.Value; // unwrap the actual settings object
         _modelService = modelService;
         _factory = factory;
         _capabilitySettings = capabilitySettings;
-        _recipeMapper = recipeMapper;
     }
 
-    public string GetChatPath(AiProviderType type)
+    private static ChatClientConfig CreateConfig(AiModel model) => new()
     {
-        return _providerTypeSettings.Types[type].ChatPath;
+        ProviderType = model.AiProvider.ProviderType,
+        ModelName = model.Identifier,
+        Endpoint = model.AiProvider.BaseUrl,
+        ApiKey = null // todo
+    };
+
+    private static string RecipePrompt(string prompt) =>
+        $"{prompt.TrimEnd()}\n\nEvery ingredient must have a non-empty name. Return ingredients and at least one step. Do not include description or notes.";
+
+    private async Task<AiModel?> ResolveModelAsync(AiCapabilityType capability)
+    {
+        var setting = _capabilitySettings.Get(capability);
+        if (setting.ModelId is int modelId)
+        {
+            var preferred = await _modelService.GetByIdWithProviderAsync(modelId);
+            if (preferred is not null)
+            {
+                return preferred;
+            }
+        }
+
+        return await _modelService.GetForCapabilityAsync(capability);
     }
 
     public async Task<(string[] Ingredients, string[] Cuisines)> ExtractIngredientsAndCuisines(string prompt)
     {
         var capability = _capabilitySettings.Get(AiCapabilityType.IngredientExtraction);
-        if (capability.ModelId is not int modelId)
-        {
-            return ([], []);
-        }
-
-        var model = await _modelService.GetByIdWithProviderAsync(modelId);
+        var model = await ResolveModelAsync(AiCapabilityType.IngredientExtraction);
         if (model is null)
         {
             return ([], []);
@@ -77,13 +92,7 @@ public class ChatService
                                                               float temperature)
         where TResponse : class
     {
-        var config = new ChatClientConfig
-        {
-            ProviderType = model.AiProvider.ProviderType,
-            ModelName = model.Identifier,
-            Endpoint = model.AiProvider.BaseUrl,
-            ApiKey = null // todo,
-        };
+        var config = CreateConfig(model);
 
         IChatClient client = _factory.Create(config);
         List<ChatMessage> messages = new()
@@ -104,24 +113,13 @@ public class ChatService
     public async Task<string[]> GenerateIdeas(string userPrompt, string[] keyIngredients, string[] cuisines)
     {
         var capability = _capabilitySettings.Get(AiCapabilityType.IdeaGeneration);
-        if (capability.ModelId is not int modelId)
-        {
-            return [];
-        }
-
-        var model = await _modelService.GetByIdWithProviderAsync(modelId);
+        var model = await ResolveModelAsync(AiCapabilityType.IdeaGeneration);
         if (model is null)
         {
             return [];
         }
 
-        var config = new ChatClientConfig
-        {
-            ProviderType = model.AiProvider.ProviderType,
-            ModelName = model.Identifier,
-            Endpoint = model.AiProvider.BaseUrl,
-            ApiKey = null // todo
-        };
+        var config = CreateConfig(model);
 
         IChatClient client = _factory.Create(config);
 
@@ -158,28 +156,16 @@ public class ChatService
         return generated is null ? [] : generated.Ideas.ToArray();
     }
 
-    public async Task<Recipe?> GenerateRecipeAsync(MealIdea idea)
+    public async Task<RecipeContent?> GenerateRecipeAsync(MealIdea idea)
     {
         var capability = _capabilitySettings.Get(AiCapabilityType.RecipeGeneration);
-        if (!capability.ModelId.HasValue)
-        {
-            return null;
-        }
-        int recipeModelId = capability.ModelId.Value;
-
-        var model = await _modelService.GetByIdWithProviderAsync(recipeModelId);
-        if (model == null)
+        var model = await ResolveModelAsync(AiCapabilityType.RecipeGeneration);
+        if (model is null)
         {
             return null;
         }
 
-        var config = new ChatClientConfig
-        {
-            ProviderType = model.AiProvider.ProviderType,
-            ModelName = model.Identifier,
-            Endpoint = model.AiProvider.BaseUrl,
-            ApiKey = null // todo
-        };
+        var config = CreateConfig(model);
 
         var keyIngredients = string.Join(", ", idea.KeyIngredients.Select(k => k.Name));
         var userPrompt = $"Meal idea: {idea.Name}\n"
@@ -187,7 +173,7 @@ public class ChatService
 
         List<ChatMessage> messages = new()
         {
-            new ChatMessage(ChatRole.System, capability.SystemPrompt),
+            new ChatMessage(ChatRole.System, RecipePrompt(capability.SystemPrompt)),
             new ChatMessage(ChatRole.User, userPrompt),
         };
 
@@ -198,11 +184,11 @@ public class ChatService
                 messages, new ChatOptions
                 {
                     Temperature = _capabilitySettings.GetTemperature(AiCapabilityType.RecipeGeneration),
-                    ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeContent>(
+                    ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeGenerationContent>(
                         JsonOptions, "recipe", "A complete recipe")
                 });
 
-            return ParseRecipeContent(response.Text).Recipe;
+            return ParseRecipeContent(response.Text).Content;
         }
         catch (Exception)
         {
@@ -218,24 +204,13 @@ public class ChatService
         MealIdea idea, CancellationToken cancellationToken)
     {
         var capability = _capabilitySettings.Get(AiCapabilityType.RecipeGeneration);
-        if (capability.ModelId is not int recipeModelId)
+        var model = await ResolveModelAsync(AiCapabilityType.RecipeGeneration);
+        if (model is null)
         {
             return null;
         }
 
-        var model = await _modelService.GetByIdWithProviderAsync(recipeModelId);
-        if (model == null)
-        {
-            return null;
-        }
-
-        var config = new ChatClientConfig
-        {
-            ProviderType = model.AiProvider.ProviderType,
-            ModelName = model.Identifier,
-            Endpoint = model.AiProvider.BaseUrl,
-            ApiKey = null // todo
-        };
+        var config = CreateConfig(model);
 
         var keyIngredients = string.Join(", ", idea.KeyIngredients.Select(k => k.Name));
         var userPrompt = $"Meal idea: {idea.Name}\n"
@@ -243,7 +218,7 @@ public class ChatService
 
         List<ChatMessage> messages = new()
         {
-            new ChatMessage(ChatRole.System, capability.SystemPrompt),
+            new ChatMessage(ChatRole.System, RecipePrompt(capability.SystemPrompt)),
             new ChatMessage(ChatRole.User, userPrompt),
         };
 
@@ -271,7 +246,7 @@ public class ChatService
         var options = new ChatOptions
         {
             Temperature = temperature,
-            ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeContent>(
+            ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeGenerationContent>(
                 JsonOptions, "recipe", "A complete recipe")
         };
 
@@ -289,7 +264,7 @@ public class ChatService
     /// Parses the accumulated streaming JSON into a recipe entity. Returns a null recipe
     /// and a short reason when the model output is not a valid recipe.
     /// </summary>
-    public (Recipe? Recipe, string? Error) ParseRecipeContent(string? json)
+    public (RecipeContent? Content, string? Error) ParseRecipeContent(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -304,7 +279,7 @@ public class ChatService
             var start = json.IndexOf('{');
             if (start < 0)
             {
-                return (null, "The response did not contain a recipe object.");
+                return (FallbackRecipe(json), null);
             }
 
             var reader = new Utf8JsonReader(
@@ -321,120 +296,143 @@ public class ChatService
             }
 
             using var document = JsonDocument.ParseValue(ref reader);
-            generated = document.Deserialize<RecipeContent>(JsonOptions);
+            generated = NormalizeRecipe(
+                document.RootElement,
+                document.Deserialize<RecipeGenerationContent>(JsonOptions));
         }
-        catch (JsonException exception)
+        catch (JsonException)
         {
-            return (null, $"The response was not valid JSON ({exception.Message})");
+            return (FallbackRecipe(json), null);
         }
 
         if (generated == null)
         {
-            return (null, "The response was not valid JSON.");
+            return (FallbackRecipe(json), null);
         }
 
-        generated.Steps = NormalizeSteps(generated.Steps);
-        ConstrainGeneratedContent(generated);
-
-        var errors = RecipeContentJson.Validate(generated);
-        if (errors.Count > 0)
-        {
-            return (null, errors[0]);
-        }
-
-        if (generated.Steps.Count == 0)
-        {
-            return (null, "The response had no cooking steps.");
-        }
-
-        if (generated.Ingredients.Any(IsInstructionText))
-        {
-            return (null, "An ingredient looked like an instruction.");
-        }
-
-        return (_recipeMapper.ToEntity(generated), null);
+        return (generated, null);
     }
 
-    /// <summary>
-    /// Keeps model output inside the bounds the save endpoint enforces so a recipe that
-    /// was streamed and accepted can always be persisted.
-    /// </summary>
-    private static void ConstrainGeneratedContent(RecipeContent content)
+    private static RecipeContent FallbackRecipe(string text)
     {
-        // Models use notes for serving suggestions and marketing copy rather than
-        // recipe information. Generated recipes keep the field empty.
-        content.Notes = null;
+        var firstLine = text
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .FirstOrDefault(line =>
+                !line.StartsWith('{')
+                && !line.StartsWith('[')
+                && !line.StartsWith("```"));
 
-        if (content.ServingCount < 1 || content.ServingCount > 100)
+        var name = firstLine?.TrimStart('#', '*', '-', ' ').Trim();
+
+        var content = new RecipeContent
         {
-            content.ServingCount = 4;
-        }
-
-        content.PrepTimeMinutes = Math.Clamp(content.PrepTimeMinutes, 0, 1440);
-        content.CookTimeMinutes = Math.Clamp(content.CookTimeMinutes, 0, 1440);
-
-        if (content.Difficulty is not (>= 1 and <= 3))
-        {
-            content.Difficulty = null;
-        }
-
-        content.Ingredients ??= [];
-
-        foreach (var ingredient in content.Ingredients)
-        {
-            if (!string.IsNullOrWhiteSpace(ingredient.Name))
-            {
-                continue;
-            }
-
-            // Some models put the whole ingredient line in note and leave name blank,
-            // which the save endpoint rejects with "Ingredient name is required."
-            if (!string.IsNullOrWhiteSpace(ingredient.Note))
-            {
-                ingredient.Name = ingredient.Note.Trim();
-                ingredient.Note = null;
-            }
-        }
-
-        content.Ingredients.RemoveAll(
-            ingredient => string.IsNullOrWhiteSpace(ingredient.Name));
+            Name = string.IsNullOrWhiteSpace(name) ? "Untitled Recipe" : name,
+            Notes = text.Trim()
+        };
+        content.Normalize();
+        return content;
     }
 
-    /// <summary>
-    /// Rejects ingredient names that are really instructions or descriptions. Small
-    /// models sometimes emit sentences such as "Combine with flour for coating."
-    /// instead of a food item, which renders as a plausible-looking but useless
-    /// ingredient.
-    /// </summary>
-    private static bool IsInstructionText(RecipeIngredientContent ingredient)
+    private static RecipeContent? NormalizeRecipe(JsonElement root, RecipeGenerationContent? generated)
     {
-        var name = ingredient.Name.Trim();
-        return name.EndsWith('.')
-            || name.Contains(" until ", StringComparison.OrdinalIgnoreCase)
-            || name.Contains(" then ", StringComparison.OrdinalIgnoreCase);
-    }
-
-    public async Task<Recipe?> GenerateRecipeFromImageAsync(byte[] imageBytes, string contentType)
-    {
-        var ocrCapability = _capabilitySettings.Get(AiCapabilityType.OcrScanning);
-        if (ocrCapability.ModelId is not int ocrModelId)
+        if (generated is null)
         {
             return null;
         }
 
-        var ocrModel = await _modelService.GetByIdWithProviderAsync(ocrModelId);
+        if (generated.Steps is not { Count: > 0 })
+        {
+            generated.Steps = ReadSteps(root);
+        }
+
+        var content = generated.ToContent();
+        content.Normalize();
+        return content;
+    }
+
+    private static List<RecipeStepContent> ReadSteps(JsonElement root)
+    {
+        foreach (var key in StepKeys)
+        {
+            if (!TryGetProperty(root, key, out var value) || value.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            var steps = new List<RecipeStepContent>();
+            foreach (var item in value.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    var instruction = item.GetString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(instruction))
+                    {
+                        steps.Add(new RecipeStepContent { Instruction = instruction });
+                    }
+                }
+                else if (item.ValueKind == JsonValueKind.Object)
+                {
+                    var step = item.Deserialize<RecipeStepContent>(JsonOptions);
+                    if (step is not null)
+                    {
+                        if (string.IsNullOrWhiteSpace(step.Instruction))
+                        {
+                            foreach (var instructionKey in InstructionKeys)
+                            {
+                                if (TryGetProperty(item, instructionKey, out var raw)
+                                    && raw.ValueKind == JsonValueKind.String)
+                                {
+                                    step.Instruction = raw.GetString() ?? string.Empty;
+                                    break;
+                                }
+                            }
+                        }
+
+                        steps.Add(step);
+                    }
+                }
+            }
+
+            if (steps.Count > 0)
+            {
+                return steps;
+            }
+        }
+
+        return [];
+    }
+
+    private static bool TryGetProperty(JsonElement element, string name, out JsonElement value)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            value = default;
+            return false;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = property.Value;
+                return true;
+            }
+        }
+
+        value = default;
+        return false;
+    }
+
+    public async Task<RecipeContent?> GenerateRecipeFromImageAsync(byte[] imageBytes, string contentType)
+    {
+        var ocrCapability = _capabilitySettings.Get(AiCapabilityType.OcrScanning);
+        var ocrModel = await ResolveModelAsync(AiCapabilityType.OcrScanning);
         if (ocrModel is null)
         {
             return null;
         }
 
-        var ocrConfig = new ChatClientConfig
-        {
-            ProviderType = ocrModel.AiProvider.ProviderType,
-            ModelName = ocrModel.Identifier,
-            Endpoint = ocrModel.AiProvider.BaseUrl,
-            ApiKey = null // todo
-        };
+        var ocrConfig = CreateConfig(ocrModel);
 
         var ocrMessage = new ChatMessage(
             ChatRole.User,
@@ -470,40 +468,18 @@ public class ChatService
         }
 
         var recipeCapability = _capabilitySettings.Get(AiCapabilityType.RecipeGeneration);
-        if (recipeCapability.ModelId is not int recipeModelId)
-        {
-            return null;
-        }
-
-        var recipeModel = await _modelService.GetByIdWithProviderAsync(recipeModelId);
+        var recipeModel = await ResolveModelAsync(AiCapabilityType.RecipeGeneration);
         if (recipeModel is null)
         {
             return null;
         }
 
-        var recipeConfig = new ChatClientConfig
-        {
-            ProviderType = recipeModel.AiProvider.ProviderType,
-            ModelName = recipeModel.Identifier,
-            Endpoint = recipeModel.AiProvider.BaseUrl,
-            ApiKey = null // todo
-        };
+        var recipeConfig = CreateConfig(recipeModel);
 
         List<ChatMessage> recipeMessages = new()
         {
-            new ChatMessage(ChatRole.System, recipeCapability.SystemPrompt),
-            new ChatMessage(
-                ChatRole.User,
-                "Build one complete recipe from this transcribed recipe text. " +
-                "Parse each ingredient line into exactly one ingredient object with name, " +
-                "quantity, unit, group, and note. Every ingredient must have a non-empty name. " +
-                "Never split one ingredient line across multiple ingredients and never put the " +
-                "whole ingredient line in note. " +
-                "Use group only for an explicit component heading in the source, such as Sauce, " +
-                "Marinade, Filling, or Topping. Never use food categories or table columns " +
-                "(for example Vegetables, Fruit, Protein, Meat, Dairy, or Pantry) as a group. " +
-                "Leave group empty when the source does not name a component. " +
-                $"Return the JSON recipe.\n\n{extractedText}"),
+            new ChatMessage(ChatRole.System, RecipePrompt(recipeCapability.SystemPrompt)),
+            new ChatMessage(ChatRole.User, extractedText),
         };
 
         try
@@ -513,61 +489,16 @@ public class ChatService
                 recipeMessages, new ChatOptions
                 {
                     Temperature = _capabilitySettings.GetTemperature(AiCapabilityType.RecipeGeneration),
-                    ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeContent>(
+                    ResponseFormat = ChatResponseFormat.ForJsonSchema<RecipeGenerationContent>(
                         JsonOptions, "recipe", "A complete recipe")
                 });
 
-            var generated = JsonSerializer.Deserialize<RecipeContent>(
-                response.Text, JsonOptions);
-            if (generated == null)
-            {
-                return null;
-            }
-
-            generated.Steps = NormalizeSteps(generated.Steps);
-
-            if (RecipeContentJson.Validate(generated).Count > 0)
-            {
-                return null;
-            }
-
-            var recipe = _recipeMapper.ToEntity(generated);
-            recipe.SourceType = RecipeSourceType.Import;
-            return recipe;
+            return ParseRecipeContent(response.Text).Content;
         }
         catch (Exception)
         {
             return null;
         }
-    }
-
-    /// <summary>
-    /// Some models emit a step whose only content is a section label. Treat that as
-    /// the group for the steps that follow and drop the empty step so the rendered
-    /// recipe does not contain blank numbered entries.
-    /// </summary>
-    private static List<RecipeStepContent> NormalizeSteps(List<RecipeStepContent>? steps)
-    {
-        var normalized = new List<RecipeStepContent>();
-        string? group = null;
-
-        foreach (var step in steps ?? [])
-        {
-            if (string.IsNullOrWhiteSpace(step.Instruction))
-            {
-                if (!string.IsNullOrWhiteSpace(step.Group))
-                {
-                    group = step.Group.Trim();
-                }
-                continue;
-            }
-
-            step.Instruction = step.Instruction.Trim();
-            step.Group = string.IsNullOrWhiteSpace(step.Group) ? group : step.Group.Trim();
-            normalized.Add(step);
-        }
-
-        return normalized;
     }
 }
 

@@ -12,12 +12,12 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import type {
-  GetApiRecipesIdMarkdownParams,
   GetApiRecipesPagedParams,
-  PostApiRecipesMarkdownParams,
   RecipeDTO,
+  RecipeDocumentDTO,
   RecipePageDTO,
   RecipeRequest,
+  RecipeSummaryDTO,
 } from '../model';
 
 interface HttpClientOptions {
@@ -154,23 +154,26 @@ export const GetApiRecipesIdAccept = {
 export class RecipesService {
   private readonly http = inject(HttpClient);
   getApiRecipes(accept: 'text/plain', options?: HttpClientOptions): Observable<string>;
-  getApiRecipes(accept: 'application/json', options?: HttpClientOptions): Observable<RecipeDTO[]>;
-  getApiRecipes(accept: 'text/json', options?: HttpClientOptions): Observable<RecipeDTO[]>;
+  getApiRecipes(
+    accept: 'application/json',
+    options?: HttpClientOptions,
+  ): Observable<RecipeSummaryDTO[]>;
+  getApiRecipes(accept: 'text/json', options?: HttpClientOptions): Observable<RecipeSummaryDTO[]>;
   getApiRecipes(
     accept?: GetApiRecipesAccept,
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO[] | string>;
+  ): Observable<RecipeSummaryDTO[] | string>;
   getApiRecipes(
     accept: GetApiRecipesAccept = 'application/json',
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO[] | string> {
+  ): Observable<RecipeSummaryDTO[] | string> {
     const headers =
       options?.headers instanceof HttpHeaders
         ? options.headers.set('Accept', accept)
         : { ...(options?.headers ?? {}), Accept: accept };
 
     if (accept.includes('json') || accept.includes('+json')) {
-      return this.http.get<RecipeDTO[]>(`/api/Recipes`, {
+      return this.http.get<RecipeSummaryDTO[]>(`/api/Recipes`, {
         ...options,
         responseType: 'json',
         headers,
@@ -183,7 +186,7 @@ export class RecipesService {
       }) as Observable<string>;
     }
 
-    return this.http.get<RecipeDTO[]>(`/api/Recipes`, {
+    return this.http.get<RecipeSummaryDTO[]>(`/api/Recipes`, {
       ...options,
       responseType: 'json',
       headers,
@@ -198,29 +201,29 @@ export class RecipesService {
     recipeRequest: RecipeRequest,
     accept: 'application/json',
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO>;
+  ): Observable<RecipeDocumentDTO>;
   postApiRecipes(
     recipeRequest: RecipeRequest,
     accept: 'text/json',
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO>;
+  ): Observable<RecipeDocumentDTO>;
   postApiRecipes(
     recipeRequest: RecipeRequest,
     accept?: PostApiRecipesAccept,
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO | string>;
+  ): Observable<RecipeDocumentDTO | string>;
   postApiRecipes(
     recipeRequest: RecipeRequest,
     accept: PostApiRecipesAccept = 'application/json',
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO | string> {
+  ): Observable<RecipeDocumentDTO | string> {
     const headers =
       options?.headers instanceof HttpHeaders
         ? options.headers.set('Accept', accept)
         : { ...(options?.headers ?? {}), Accept: accept };
 
     if (accept.includes('json') || accept.includes('+json')) {
-      return this.http.post<RecipeDTO>(`/api/Recipes`, recipeRequest, {
+      return this.http.post<RecipeDocumentDTO>(`/api/Recipes`, recipeRequest, {
         ...options,
         responseType: 'json',
         headers,
@@ -233,7 +236,7 @@ export class RecipesService {
       }) as Observable<string>;
     }
 
-    return this.http.post<RecipeDTO>(`/api/Recipes`, recipeRequest, {
+    return this.http.post<RecipeDocumentDTO>(`/api/Recipes`, recipeRequest, {
       ...options,
       responseType: 'json',
       headers,
@@ -303,29 +306,29 @@ export class RecipesService {
     id: number | string,
     accept: 'application/json',
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO>;
+  ): Observable<RecipeDocumentDTO>;
   getApiRecipesId(
     id: number | string,
     accept: 'text/json',
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO>;
+  ): Observable<RecipeDocumentDTO>;
   getApiRecipesId(
     id: number | string,
     accept?: GetApiRecipesIdAccept,
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO | string>;
+  ): Observable<RecipeDocumentDTO | string>;
   getApiRecipesId(
     id: number | string,
     accept: GetApiRecipesIdAccept = 'application/json',
     options?: HttpClientOptions,
-  ): Observable<RecipeDTO | string> {
+  ): Observable<RecipeDocumentDTO | string> {
     const headers =
       options?.headers instanceof HttpHeaders
         ? options.headers.set('Accept', accept)
         : { ...(options?.headers ?? {}), Accept: accept };
 
     if (accept.includes('json') || accept.includes('+json')) {
-      return this.http.get<RecipeDTO>(`/api/Recipes/${id}`, {
+      return this.http.get<RecipeDocumentDTO>(`/api/Recipes/${id}`, {
         ...options,
         responseType: 'json',
         headers,
@@ -338,49 +341,10 @@ export class RecipesService {
       }) as Observable<string>;
     }
 
-    return this.http.get<RecipeDTO>(`/api/Recipes/${id}`, {
+    return this.http.get<RecipeDocumentDTO>(`/api/Recipes/${id}`, {
       ...options,
       responseType: 'json',
       headers,
-    });
-  }
-  putApiRecipesId<TData = void>(
-    id: number | string,
-    recipeRequest: RecipeRequest,
-    options?: HttpClientBodyOptions,
-  ): Observable<TData>;
-  putApiRecipesId<TData = void>(
-    id: number | string,
-    recipeRequest: RecipeRequest,
-    options?: HttpClientEventOptions,
-  ): Observable<HttpEvent<TData>>;
-  putApiRecipesId<TData = void>(
-    id: number | string,
-    recipeRequest: RecipeRequest,
-    options?: HttpClientResponseOptions,
-  ): Observable<AngularHttpResponse<TData>>;
-  putApiRecipesId<TData = void>(
-    id: number | string,
-    recipeRequest: RecipeRequest,
-    options?: HttpClientObserveOptions,
-  ): Observable<TData | HttpEvent<TData> | AngularHttpResponse<TData>> {
-    if (options?.observe === 'events') {
-      return this.http.put<TData>(`/api/Recipes/${id}`, recipeRequest, {
-        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
-        observe: 'events',
-      });
-    }
-
-    if (options?.observe === 'response') {
-      return this.http.put<TData>(`/api/Recipes/${id}`, recipeRequest, {
-        ...(options as Omit<NonNullable<typeof options>, 'observe'>),
-        observe: 'response',
-      });
-    }
-
-    return this.http.put<TData>(`/api/Recipes/${id}`, recipeRequest, {
-      ...(options as Omit<NonNullable<typeof options>, 'observe'>),
-      observe: 'body',
     });
   }
   deleteApiRecipesId<TData = void>(
@@ -418,34 +382,24 @@ export class RecipesService {
       observe: 'body',
     });
   }
+  getApiRecipesIdMarkdown(id: number | string, options?: HttpClientBodyOptions): Observable<string>;
   getApiRecipesIdMarkdown(
     id: number | string,
-    params?: GetApiRecipesIdMarkdownParams,
-    options?: HttpClientBodyOptions,
-  ): Observable<string>;
-  getApiRecipesIdMarkdown(
-    id: number | string,
-    params?: GetApiRecipesIdMarkdownParams,
     options?: HttpClientEventOptions,
   ): Observable<HttpEvent<string>>;
   getApiRecipesIdMarkdown(
     id: number | string,
-    params?: GetApiRecipesIdMarkdownParams,
     options?: HttpClientResponseOptions,
   ): Observable<AngularHttpResponse<string>>;
   getApiRecipesIdMarkdown(
     id: number | string,
-    params?: GetApiRecipesIdMarkdownParams,
     options?: HttpClientObserveOptions,
   ): Observable<string | HttpEvent<string> | AngularHttpResponse<string>> {
-    const filteredParams = filterParams({ ...params, ...options?.params }, new Set<string>([]));
-
     if (options?.observe === 'events') {
       return this.http.get(`/api/Recipes/${id}/markdown`, {
         responseType: 'text',
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
-        params: filteredParams,
       }) as Observable<HttpEvent<string>>;
     }
 
@@ -454,7 +408,6 @@ export class RecipesService {
         responseType: 'text',
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
-        params: filteredParams,
       }) as Observable<AngularHttpResponse<string>>;
     }
 
@@ -462,37 +415,26 @@ export class RecipesService {
       responseType: 'text',
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
-      params: filteredParams,
     }) as Observable<string>;
   }
+  postApiRecipesMarkdown(recipeDTO: RecipeDTO, options?: HttpClientBodyOptions): Observable<string>;
   postApiRecipesMarkdown(
     recipeDTO: RecipeDTO,
-    params?: PostApiRecipesMarkdownParams,
-    options?: HttpClientBodyOptions,
-  ): Observable<string>;
-  postApiRecipesMarkdown(
-    recipeDTO: RecipeDTO,
-    params?: PostApiRecipesMarkdownParams,
     options?: HttpClientEventOptions,
   ): Observable<HttpEvent<string>>;
   postApiRecipesMarkdown(
     recipeDTO: RecipeDTO,
-    params?: PostApiRecipesMarkdownParams,
     options?: HttpClientResponseOptions,
   ): Observable<AngularHttpResponse<string>>;
   postApiRecipesMarkdown(
     recipeDTO: RecipeDTO,
-    params?: PostApiRecipesMarkdownParams,
     options?: HttpClientObserveOptions,
   ): Observable<string | HttpEvent<string> | AngularHttpResponse<string>> {
-    const filteredParams = filterParams({ ...params, ...options?.params }, new Set<string>([]));
-
     if (options?.observe === 'events') {
       return this.http.post(`/api/Recipes/markdown`, recipeDTO, {
         responseType: 'text',
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'events',
-        params: filteredParams,
       }) as Observable<HttpEvent<string>>;
     }
 
@@ -501,7 +443,6 @@ export class RecipesService {
         responseType: 'text',
         ...(options as Omit<NonNullable<typeof options>, 'observe'>),
         observe: 'response',
-        params: filteredParams,
       }) as Observable<AngularHttpResponse<string>>;
     }
 
@@ -509,7 +450,6 @@ export class RecipesService {
       responseType: 'text',
       ...(options as Omit<NonNullable<typeof options>, 'observe'>),
       observe: 'body',
-      params: filteredParams,
     }) as Observable<string>;
   }
 }

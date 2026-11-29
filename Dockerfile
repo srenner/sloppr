@@ -20,9 +20,10 @@ COPY --from=web --chown=app:app /src/sloppr-web/dist/sloppr-web/browser/ ./wwwro
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_URLS=http://0.0.0.0:8080 \
-    ConnectionStrings__DefaultConnection="Data Source=/data/sloppr.db"
+    ConnectionStrings__DefaultConnection="Data Source=/data/sloppr.db" \
+    RecipeStorage__Folder=/data/recipes
 
-RUN mkdir -p /data && chown app:app /data
+RUN mkdir -p /data /data/recipes && chown app:app /data /data/recipes
 VOLUME ["/data"]
 USER app
 EXPOSE 8080

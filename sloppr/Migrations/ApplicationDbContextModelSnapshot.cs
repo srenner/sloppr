@@ -146,32 +146,6 @@ namespace sloppr.Migrations
                     b.ToTable("AiProviders");
                 });
 
-            modelBuilder.Entity("sloppr.Models.ApplicationSetting", b =>
-                {
-                    b.Property<int>("Id")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("DefaultRecipeTemplateName")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("HasSeededRecipeTemplates")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("ApplicationSettings", t =>
-                        {
-                            t.HasCheckConstraint("CK_Settings_SingleRow", "[Id] = 1");
-                        });
-
-                    b.HasData(
-                        new
-                        {
-                            Id = 1,
-                            HasSeededRecipeTemplates = false
-                        });
-                });
-
             modelBuilder.Entity("sloppr.Models.Cookbook", b =>
                 {
                     b.Property<int>("Id")
@@ -263,10 +237,6 @@ namespace sloppr.Migrations
                     b.Property<string>("ChangeNote")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("ContentJson")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
-
                     b.Property<int>("CookTimeMinutes")
                         .HasColumnType("INTEGER");
 
@@ -295,6 +265,10 @@ namespace sloppr.Migrations
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Markdown")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -474,9 +448,8 @@ namespace sloppr.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("ContentJson")
-                        .IsRequired()
-                        .HasColumnType("TEXT");
+                    b.Property<int>("CookTimeMinutes")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("CreatedBy")
                         .IsRequired()
@@ -488,6 +461,19 @@ namespace sloppr.Migrations
                     b.Property<DateTime>("DateUpdated")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Difficulty")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("FileLastWriteTimeUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("FileSize")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("INTEGER");
 
@@ -497,10 +483,24 @@ namespace sloppr.Migrations
                     b.Property<int?>("MealIdeaId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PrepTimeMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ServingCount")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("SourceType")
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("TemplateName")
+                    b.Property<string>("Uid")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("UpdatedBy")
@@ -510,6 +510,10 @@ namespace sloppr.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("MealIdeaId");
+
+                    b.HasIndex("Path");
+
+                    b.HasIndex("Uid");
 
                     b.ToTable("Recipes");
                 });

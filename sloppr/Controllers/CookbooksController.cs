@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using sloppr.Content;
 using sloppr.DTOs;
 using sloppr.Services;
 
@@ -42,12 +41,6 @@ public class CookbooksController(ICookbookService svc) : ControllerBase
             return BadRequest("Content is required.");
         }
 
-        var errors = RecipeContentJson.Validate(request.Content);
-        if (errors.Count > 0)
-        {
-            return ValidationProblemWith(errors);
-        }
-
         var entry = await svc.CreateEntryAsync(cookbookId, request);
         if (entry == null)
         {
@@ -85,12 +78,6 @@ public class CookbooksController(ICookbookService svc) : ControllerBase
             return BadRequest("Content is required.");
         }
 
-        var errors = RecipeContentJson.Validate(request.Content);
-        if (errors.Count > 0)
-        {
-            return ValidationProblemWith(errors);
-        }
-
         var entry = await svc.UpdateEntryAsync(cookbookId, entryId, request);
         return entry == null ? NotFound() : Ok(entry);
     }
@@ -99,15 +86,5 @@ public class CookbooksController(ICookbookService svc) : ControllerBase
     public async Task<IActionResult> DeleteEntryAsync(int cookbookId, int entryId)
     {
         return await svc.DeleteEntryAsync(cookbookId, entryId) ? NoContent() : NotFound();
-    }
-
-    private ActionResult ValidationProblemWith(List<string> errors)
-    {
-        foreach (var error in errors)
-        {
-            ModelState.AddModelError("content", error);
-        }
-
-        return ValidationProblem(ModelState);
     }
 }

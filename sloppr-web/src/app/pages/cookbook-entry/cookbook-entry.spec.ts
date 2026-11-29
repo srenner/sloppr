@@ -11,16 +11,13 @@ function cookbookEntry(): CookbookEntryDTO {
     cookbookId: 1,
     sourceRecipeId: 7,
     currentVersionNumber: 1,
-    content: {
-      name: 'Chicken Rice Bowl',
-      description: 'A quick bowl.',
-      servingCount: 2,
-      prepTimeMinutes: 5,
-      cookTimeMinutes: 10,
-      difficulty: 2,
-      ingredients: [],
-      steps: [],
-    },
+    name: 'Chicken Rice Bowl',
+    description: 'A quick bowl.',
+    servingCount: 2,
+    prepTimeMinutes: 5,
+    cookTimeMinutes: 10,
+    difficulty: 2,
+    markdown: '# Chicken Rice Bowl\n\nA quick bowl.',
     dateCreated: '2026-01-01T00:00:00Z',
     dateUpdated: '2026-01-01T00:00:00Z',
   };
@@ -61,16 +58,12 @@ describe('CookbookEntry', () => {
     const entryRequest = http.expectOne('/api/Cookbooks/1/entries/10');
     expect(entryRequest.request.method).toBe('GET');
     entryRequest.flush(cookbookEntry());
-
-    const markdownRequest = http.expectOne('/api/Recipes/markdown');
-    expect(markdownRequest.request.method).toBe('POST');
-    expect(markdownRequest.request.body.content.name).toBe('Chicken Rice Bowl');
-    markdownRequest.flush('# Chicken Rice Bowl\n\nA quick bowl.');
     fixture.detectChanges();
 
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('Chicken Rice Bowl');
     expect(text).toContain('A quick bowl.');
+    expect(text).toContain('Serves 2');
   });
 
   it('shows an error when the entry cannot be loaded', () => {

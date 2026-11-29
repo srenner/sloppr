@@ -2,8 +2,8 @@
   <div>
     <h3 class="text-base font-semibold text-fg">Capabilities</h3>
     <p class="mt-1 text-sm text-fg-subtle">
-      Choose the preferred model and system prompt for each capability. Only models from the Models
-      tab are listed.
+      Choose the preferred model and system prompt for each capability. Leave the model unset to use
+      the first suitable active model. Only models from the Models tab are listed.
     </p>
   </div>
 
@@ -45,7 +45,9 @@
               [disabled]="saving()"
               (change)="onModelChange(capability.capability, $event)"
             >
-              <option value="" [selected]="capability.modelId === ''">Not selected</option>
+              <option value="" [selected]="capability.modelId === ''">
+                Auto (first suitable model)
+              </option>
               @for (model of models(); track model.id) {
                 <option [value]="model.id" [selected]="stringId(model.id) === capability.modelId">
                   {{ model.name }} — {{ model.identifier }}

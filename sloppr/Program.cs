@@ -4,6 +4,7 @@ using sloppr.DataAccess;
 using sloppr.Mappers;
 using sloppr.Settings;
 using sloppr.Services;
+using sloppr.Storage;
 using sloppr.AI;
 using Microsoft.AspNetCore.Http.Json;
 using System.Text.Json;
@@ -28,6 +29,11 @@ builder.Services.AddHttpClient("health", client =>
 
 builder.Services.Configure<ProviderTypeSettings>(
     builder.Configuration.GetSection("ProviderTypeSettings"));
+
+builder.Services.Configure<RecipeStorageSettings>(
+    builder.Configuration.GetSection("RecipeStorage"));
+
+builder.Services.AddSingleton<RecipeFileStore>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(o => AddStringEnums(o.JsonSerializerOptions));
@@ -90,6 +96,10 @@ using (var scope = app.Services.CreateScope())
     var capabilitySettingsService = scope.ServiceProvider
         .GetRequiredService<AiCapabilitySettingService>();
     await capabilitySettingsService.Load();
+
+    var recipeService = scope.ServiceProvider
+        .GetRequiredService<IRecipeService>();
+    await recipeService.EnsureFilesAsync();
 
     var templateService = scope.ServiceProvider
         .GetRequiredService<IRecipeTemplateService>();

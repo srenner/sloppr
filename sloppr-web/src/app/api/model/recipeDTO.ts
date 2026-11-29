@@ -5,24 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { RecipeContent } from './recipeContent';
-import type { RecipeSourceType } from './recipeSourceType';
 
 export interface RecipeDTO {
-  /** @pattern ^-?(?:0|[1-9]\d*)$ */
-  id?: number | string;
-  dateCreated?: string;
-  dateUpdated?: string;
-  isActive?: boolean;
-  isDeleted?: boolean;
-  createdBy?: string;
-  updatedBy?: string;
-  /**
-   * @nullable
-   * @pattern ^-?(?:0|[1-9]\d*)$
-   */
-  mealIdeaId?: number | string | null;
-  /** @nullable */
-  templateName?: string | null;
-  sourceType?: RecipeSourceType;
   content: RecipeContent;
 }

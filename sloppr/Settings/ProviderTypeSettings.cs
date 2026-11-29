@@ -11,5 +11,5 @@ public class ProviderTypeConfig
 {
     public string HealthPath { get; set; } = string.Empty;
     public string ModelDiscoveryPath { get; set; } = string.Empty;
-    public string ChatPath { get; set; } = string.Empty;
+    public string CapabilityPath { get; set; } = string.Empty;
 }
